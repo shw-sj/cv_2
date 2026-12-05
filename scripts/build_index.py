@@ -83,7 +83,7 @@ def main(argv=None) -> int:
 
     if not feat_dir.is_dir():
         print(f"[错误] 特征目录不存在：{feat_dir}")
-        print("       请先运行 python -m scripts.build_features")
+        print("       请准备特征，或按 README 运行 scripts.run_b_extract 和 scripts.adapt_b")
         return EXIT_MISSING
 
     files = sorted(feat_dir.glob("*.npz"))
@@ -91,7 +91,7 @@ def main(argv=None) -> int:
         files = files[: args.limit]
     if not files:
         print(f"[错误] 特征目录为空：{feat_dir}")
-        print("       请先运行 python -m scripts.build_features")
+        print("       请准备特征，或按 README 运行 scripts.run_b_extract 和 scripts.adapt_b")
         return EXIT_MISSING
 
     try:

@@ -6,26 +6,31 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 # ---------------------------------------------------------------- 路径
 ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+
+# 兼容已有的根目录 features/，新项目默认把特征放在 data/。
+_features = DATA_DIR / "features"
+_legacy_features = ROOT / "features"
+if not any(_features.glob("*.npz")) and any(_legacy_features.glob("*.npz")):
+    _features = _legacy_features
 
 PATHS = {
-    "db_images": ROOT / "data" / "db",
-    "query_images": ROOT / "data" / "query",
-    "features": ROOT / "data" / "features",
+    "oxford_images": DATA_DIR / "oxford5k" / "images",
+    "oxford_gt": DATA_DIR / "oxford5k" / "gt",
+    "db_images": DATA_DIR / "db",
+    "query_images": DATA_DIR / "query",
+    "features": _features,
     "artifacts": ROOT / "artifacts",
     "vocab": ROOT / "artifacts" / "vocab.npz",
     "index": ROOT / "artifacts" / "index",
-    "relevance": ROOT / "data" / "relevance.json",
+    "relevance": DATA_DIR / "relevance.json",
     "eval_out": ROOT / "artifacts" / "eval",
 }
-
-for _p in (PATHS["db_images"], PATHS["query_images"], PATHS["features"],
-           PATHS["artifacts"], PATHS["eval_out"]):
-    _p.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------- 超参

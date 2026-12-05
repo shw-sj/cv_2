@@ -1,224 +1,72 @@
-# C 操作指南（A+B 分支）
+# 桌面界面与运行指南
 
-> 目标：把仓库跑起来，接上 Flask 界面。
-> C 只依赖 `core.pipeline.retrieve()` / `Retriever`，不读 `data/features`、
-> `artifacts/index` 的内部格式。
+## 环境和数据
 
-## 1. 仓库里有什么、缺什么
+在项目根目录运行 `python -m pip install -r requirements.txt`。界面依赖 Python 自带的 Tkinter，可用 `python -m tkinter` 检查安装。
 
-`A+B` 分支已经有：
+| 文件 | 默认位置 | 用途 |
+|---|---|---|
+| Oxford5k JPG 原图 | `data/oxford5k/images/` | 预览和检索官方查询图 |
+| 解压后的官方标注 | `data/oxford5k/gt/` | 55 组标注，每组含 `query`、`good`、`ok` 和 `junk` 四个文本文件 |
+| 已适配的特征 | `data/features/` | 与预构建索引配套的 5063 个 NPZ 文件 |
+| 词表和倒排索引 | `artifacts/vocab.npz` 和 `artifacts/index/` | 项目已带的真实检索产物 |
 
-- `core/`、`scripts/`、`tools/`、`config.py`、`README.md`、`INTERFACE.md`
-- `b_code/`（B 的代码与文档）
-- `artifacts/vocab.npz`（K=4096 词表，1.8 MB）
-- `artifacts/index/`（37 MB，7 个文件；预构建索引）
+原图和标注也可使用现有的外部目录。可从 Oxford VGG 获取原始数据和评估标注。[Oxford Buildings 数据页](https://www.robots.ox.ac.uk/~vgg/data/oxbuildings/)
 
-GitHub 上没有、需要本地补的：
-
-| 缺的东西 | 大小 | 用途 | 怎么补 |
-|---|---:|---|---|
-| `data/oxford5k/`（images + gt） | 1.85 GB | 显示结果；重建 db/query | A 发 `oxford5k.zip`，解压到 `data/` |
-| `data/features/`（5063 个 npz） | 1.8 GB | 真实检索、RANSAC 重排 | A 发 `features.zip`，解压到 `data/` |
-| `data/relevance.json` | 0.3 MB | 官方 55 查询 demo / 评测 | A 发，或 `make_oxford_split` |
-| `data/db` + `data/query` | 1.85 GB | 静态显示（可选） | `python -m scripts.make_oxford_split`；也可以直接挂 `data/oxford5k/images` |
-| `b_code/data` | 3.5 GB | 只有重训词表 / 重跑 B 评估才要 | C 不需要 |
-| `tools/check_build.py` | — | A 的本地自检，未入库 | C 不需要 |
-| 根目录 `requirements.txt` | — | 依赖清单 | 按 2.3 节手动装 |
-| `app/` | — | C 自己的 Flask 界面 | 按第 3 节写 |
-
-**最小真实运行包**（找 A 要）：
-
-```
-features.zip      → data/features/
-relevance.json    → data/relevance.json    （可选，官方查询 demo 用）
-```
-
-`artifacts/index/`、`artifacts/vocab.npz` 已在仓库；原图三个人都有，
-C 把 5063 张 jpg 放到 `data/oxford5k/images/` 即可，不用再传 `oxford5k.zip`。
-
-只做界面联调：设置环境变量 `USE_MOCK=1` 让 `Retriever.from_dir()` 走 mock；
-否则 index/vocab 已在仓库、features 缺失时会抛 `DataMismatchError`，不会自动回退。
-
-## 2. 一次性准备
-
-### 2.1 Clone
-
-```bash
-git clone -b A+B https://github.com/shw-sj/cv_2.git
-cd cv_2
-```
-
-### 2.2 放数据
-
-假设 `features.zip` 放在项目根目录；zip 里自带 `features/` 顶层目录，
-解压到 `data`：
+如果已有项目配套的 `features.zip`，其中包含顶层 `features/`，用 PowerShell 解压到 `data/`：
 
 ```powershell
-Expand-Archive .\features.zip -DestinationPath data
+Expand-Archive .\features.zip -DestinationPath .\data
 ```
 
-原图三个人都有：把 5063 张 jpg 放到 `data/oxford5k/images/` 即可；
-GT 只有跑 `make_oxford_split` / 评测才需要（220 个 txt，8 KB）。
+兼容项目根目录下的 `features/`。两个目录都有 NPZ 时优先使用 `data/features/`。可用以下命令查看索引状态：
 
-`artifacts/index/` 已在仓库（7 个文件，37 MB），不用再放。只有你改了
-`data/features` 或 `artifacts/vocab.npz` 时，才需要重建（约 4 分钟）：
+```powershell
+python -c "from core.pipeline import Retriever; print(Retriever.from_dir(auto_mock=False).info())"
+```
 
-```bash
+预构建索引的状态应为 `real`、5063 张图片和 4096 个视觉词。
+
+## 启动和操作
+
+在编辑器中打开项目根目录的 [main.py](../main.py)，点击 **运行 Python 文件**。默认读取项目内的 `data/oxford5k/`。
+
+也可以在项目根目录运行以下命令。
+
+```powershell
+python main.py
+```
+
+1. 选择地标和官方查询图。预览会绘制标注的 ROI，坐标以原图像素为单位。
+2. 点击 **开始检索**。默认展示排名前 10 张图片的缩略图，点击可查看大图。切换到 **完整排名** 可以查看全部文件名、词袋相似度和用于提权的几何内点数，双击某行可打开图片。页脚显示结果数和耗时。
+3. 点击 **计算 mAP**。界面依次查询已加载的官方标注，并在右上角显示进度和结果。检索与评估在后台运行，完整评估的耗时取决于机器。
+
+界面用当前查询自己的 `good ∪ ok` 作为正样本，排名中排除查询图本身和 `junk`。AP 用 Oxford 梯形积分计算，mAP 是这些查询的 AP 平均值。[Oxford 官方评估说明](https://www.robots.ox.ac.uk/~vgg/data/oxbuildings/)
+
+## 生成特征和重建索引
+
+已有匹配的特征、词表和索引时可直接启动。需要重新提特征或换词表时，在默认数据路径就绪后执行：
+
+```powershell
+python -m scripts.run_b_extract --k 4096
+python -m scripts.adapt_b --overwrite
 python -m scripts.build_index
 ```
 
-想用 `data/db` + `data/query` 而不是 `data/oxford5k/images` 做静态目录，再跑：
+第一步可以接收与界面相同的 `--images` 和 `--gt` 参数，并将原始特征和词表写入 `data/baseline/`。第二步将基线特征转换到 `data/features/`。更换图像或 SIFT 参数时，为新数据在独立的项目目录重建，确保训练、适配和索引用的是同一套数据。完整的 B 实验见 [B 部分运行与产物](B部分_运行与产物.md)。
 
-```bash
-python -m scripts.make_oxford_split
-```
+## 命令行评测
 
-它需要 `data/oxford5k/gt`，会生成 `data/db`、`data/query`、`data/relevance.json`。
-
-### 2.3 环境
+直接使用官方文件，并选用和界面相同的 AP 口径：
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\activate
-pip install numpy opencv-python-headless flask
+python -m scripts.evaluate --images data/oxford5k/images --gt data/oxford5k/gt --ap-mode oxford
 ```
 
-A 的环境是 Python 3.13.5 / numpy 2.3.4 / opencv-python-headless 5.1.0.95 /
-Flask 2.3.3。只做界面 4.x 的 OpenCV 也能跑；要逐位复现 mAP 就对齐 OpenCV 版本。
+可加 `--limit 2` 先验证两张查询。复现 A 部分报告中的历史指标时，先运行 `python -m scripts.make_oxford_split` 生成 `data/db/`、`data/query/` 和 `data/relevance.json`，再运行 `python -m scripts.evaluate`。CLI 默认使用历史 `standard` AP，使用 `--no-rerank` 可评测纯词袋基线。
 
-### 2.4 自检
+## 常见问题
 
-```bash
-python -c "from core.pipeline import Retriever; r=Retriever.from_dir(); print(r.info())"
-```
-
-期望：`data_source: real`、`images: 5063`、`words: 4096`。
-
-- 显示 `mock`：设置了 `USE_MOCK=1`，或 `artifacts/index`/`vocab.npz` 被移走。
-- 抛 `DataMismatchError`：`data/features` 少于 5063，或没解压到 `data/features`。
-
-再跑一张真实查询：
-
-```bash
-python -c "from core.pipeline import Retriever; r=Retriever.from_dir(); out=r.retrieve(r'data/oxford5k/images/all_souls_000013.jpg', topk=3); print(out['data_source'], out['time_ms']); print(out['results'])"
-```
-
-期望：top1 是它自己（score 1.0，inliers > 0），耗时约 1–2 秒。
-
-## 3. Flask 接入
-
-最小骨架（`app.py`）：
-
-```python
-import os
-import tempfile
-from pathlib import Path
-
-from flask import Flask, jsonify, render_template, request
-
-from core.pipeline import Retriever
-from core.utils import (BadImageError, DataMismatchError, EmptyIndexError,
-                        MissingArtifactError)
-
-ROOT = Path(__file__).resolve().parent
-
-app = Flask(
-    __name__,
-    static_folder=str(ROOT / "data" / "oxford5k" / "images"),
-    static_url_path="/static/images",
-)
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024   # 10 MB
-
-retriever = Retriever.from_dir()                       # 启动时一次
-
-
-@app.get("/")
-def index():
-    return render_template("index.html")
-
-
-@app.post("/api/search")
-def search():
-    f = request.files.get("image")
-    if not f:
-        return jsonify({"error": "请上传图片"}), 400
-
-    suffix = Path(f.filename or "").suffix.lower()
-    if suffix not in {".jpg", ".jpeg", ".png"}:
-        return jsonify({"error": "请上传 jpg / png 图片"}), 400
-
-    fd, path = tempfile.mkstemp(suffix=suffix)
-    os.close(fd)
-    f.save(path)
-    try:
-        return jsonify(retriever.retrieve(path, topk=20))
-    except BadImageError:
-        return jsonify({"error": "请上传 jpg / png 图片"}), 400
-    except MissingArtifactError:
-        return jsonify({"error": "索引不存在，请先运行 scripts/build_index.py"}), 500
-    except DataMismatchError:
-        return jsonify({"error": "索引与数据不匹配，请重建索引"}), 500
-    except EmptyIndexError:
-        return jsonify({"error": "图库为空，请先入库"}), 500
-    finally:
-        Path(path).unlink(missing_ok=True)
-```
-
-要点：
-
-- `Retriever.from_dir()` **只在启动时调一次**，别每个请求都建。
-- 返回 JSON 字段固定：`query_id / time_ms / data_source / results[]`，
-  每条结果有 `img_id / url / score / bow / inliers`。
-- `url` 是 `/static/images/<img_id>.jpg`；`static_folder` 指到
-  `data/oxford5k/images` 就能命中全部 5063 张（含 55 张查询图）。
-- 界面上**必须显示 `data_source`**；`mock` 时标注“演示数据”，否则会把假结果
-  当成真实效果。
-- 上传限制 10 MB（`config.py` 的 `max_image_mb`），Flask 的
-  `MAX_CONTENT_LENGTH` 与它对齐；超限会返回 413。
-- 不要 `import core.index`，也不要直接读 `data/features` 或 `artifacts/`。
-
-如果 C 想用 `data/db` + `data/query` 做静态目录，替代 `static_folder`：
-
-```python
-from flask import abort, send_from_directory
-
-@app.get("/static/images/<path:name>")
-def image(name):
-    for d in (ROOT / "data" / "db", ROOT / "data" / "query"):
-        if (d / name).is_file():
-            return send_from_directory(d, name)
-    abort(404)
-```
-
-两种方式二选一，`data/oxford5k/images` 更省事。
-
-## 4. 常见问题
-
-**启动后 `data_source` 是 mock**：设置了 `USE_MOCK=1`，或 index/vocab 被移走。
-两者都在仓库里；正常 clone 是 real，但 features 缺失会抛 `DataMismatchError`。
-
-**抛 `DataMismatchError`**：`data/features` 的文件数少于索引的 5063 张。
-重新解压 `features.zip` 到 `data/`，或重建索引。
-
-**结果图片 404**：静态目录没覆盖全部 5063 张。直接挂
-`data/oxford5k/images`（推荐），或同时挂 `data/db` + `data/query`。
-
-**上传 10MB 以上报 413**：调大 `MAX_CONTENT_LENGTH`，或在前端先压缩；
-`config.py` 的 `max_image_mb` 也一起改。
-
-**第一次请求慢**：模型/索引加载在启动时；不要在每个请求里调 `from_dir()`。
-
-**`b_code/data` 需要吗**：C 不需要。它只在重训词表、重跑 B 的评估时用；
-C 的界面只走 `retrieve()`。
-
-**`data/db`、`data/query` 现在没有**：不影响 C，只要 `data/oxford5k/images`
-在、静态目录指向它；要用官方查询 demo 再跑 `make_oxford_split`。
-
-## 5. 验收清单
-
-- [ ] `Retriever.from_dir().info()` → `real / 5063 / 4096`
-- [ ] 上传一张图，结果能返回，缩略图能显示（无 404）
-- [ ] `data_source` 在界面上可见；mock 时有“演示数据”提示
-- [ ] 错误图片（txt/超大文件）返回 400，不是 500
-- [ ] 单次查询约 1–2 秒，`retrieve()` 只装配一次
-- [ ] 结果按 `score` 降序，`inliers` 字段有值
+- **找不到官方标注或查询图。** 检查 `--images` 和 `--gt` 是否直接指向 JPG 或 TXT 所在的目录。
+- **索引缺少对应特征或词表哈希不一致。** 补齐配套文件，或按上面的步骤重新生成。
+- **需要展示模拟结果。** PowerShell 中设置 `$env:USE_MOCK = "1"` 后启动。界面会显示演示数据，AP 和 mAP 暂停计算。使用 `Remove-Item Env:USE_MOCK` 恢复真实检索。

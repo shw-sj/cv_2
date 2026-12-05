@@ -5,69 +5,35 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import sys
 from pathlib import Path
 
 from config import PATHS
+from core.oxford import load_queries
 from core.utils import save_json
 
-ROOT = Path("data/oxford5k")
-IMG_DIR = ROOT / "images"
-GT_DIR = ROOT / "gt"
 
-
-def norm_id(token: str) -> str:
-    """GT 里的 id 形如 'oxc1_all_souls_000013 136.5 34.1 ...'，图片名是 all_souls_000013.jpg。"""
-    name = token.strip().split()[0] if token.strip() else ""
-    stem = Path(name).stem
-    return stem[5:] if stem.startswith("oxc1_") else stem
-
-
-def read_list(path: Path) -> list[str]:
-    """good / ok / junk 文件，每行一个 image_id。"""
-    if not path.is_file():
-        return []
-    out = []
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        sid = norm_id(line)
-        if sid:
-            out.append(sid)
-    return out
-
-
-def read_queries(path: Path) -> list[tuple[str, list[float] | None]]:
-    """查询文件每行：id x1 y1 x2 y2（ROI，左上原点）。"""
-    if not path.is_file():
-        return []
-    out = []
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        parts = line.split()
-        if not parts:
-            continue
-        qid = norm_id(parts[0])
-        roi = [float(v) for v in parts[1:5]] if len(parts) >= 5 else None
-        if qid:
-            out.append((qid, roi))
-    return out
-
-
-def link_or_copy(src: Path, dst: Path) -> None:
+def link_or_copy(src: Path, dst: Path, copy: bool = False) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         return
-    try:
-        os.link(src, dst)                 # 同盘硬链接，几乎不占额外空间
-    except OSError:
-        shutil.copy2(src, dst)
+    if not copy:
+        try:
+            os.link(src, dst)
+            return
+        except OSError:
+            pass
+    shutil.copy2(src, dst)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--images", default=str(IMG_DIR))
-    ap.add_argument("--gt", default=str(GT_DIR))
+    ap.add_argument("--images", type=Path, default=PATHS["oxford_images"])
+    ap.add_argument("--gt", type=Path, default=PATHS["oxford_gt"])
     ap.add_argument("--copy", action="store_true", help="复制而不是硬链接")
     args = ap.parse_args()
 
-    img_dir, gt_dir = Path(args.images), Path(args.gt)
+    img_dir, gt_dir = args.images, args.gt
     if not img_dir.is_dir():
         print(f"[错误] 图片目录不存在：{img_dir}")
         return 2
@@ -85,25 +51,23 @@ def main() -> int:
     classes: dict[str, str] = {}
     used: set[str] = set()
 
-    for qfile in sorted(gt_dir.glob("*_query.txt")):
-        stem = qfile.stem                     # e.g. all_souls_1_query
-        group = stem[: -len("_query")]        # all_souls_1
-        landmark = group.rsplit("_", 1)[0]    # all_souls
-        for qid, roi in read_queries(qfile):
-            if qid not in by_stem:
-                print(f"[警告] 查询图缺失：{qid}")
-                continue
-            good = read_list(gt_dir / f"{group}_good.txt")
-            ok = read_list(gt_dir / f"{group}_ok.txt")
-            junk = set(read_list(gt_dir / f"{group}_junk.txt"))
-            pos = list(dict.fromkeys(good + ok))
-            relevant = [g for g in pos if g in by_stem and g != qid and g not in junk]
-            if not relevant:
-                print(f"[警告] {qid} 没有相关图")
-                continue
-            queries[qid] = {"img": f"query/{qid}.jpg", "relevant": relevant,
-                            "junk": sorted(junk), "roi": roi}
-            used.add(qid)
+    try:
+        annotations = load_queries(gt_dir)
+    except (OSError, ValueError) as exc:
+        print(f"[错误] {exc}")
+        return 3
+    for query in annotations:
+        qid = query.image_id
+        if qid not in by_stem:
+            print(f"[警告] 查询图缺失：{qid}")
+            continue
+        relevant = sorted(query.relevant & by_stem.keys())
+        if not relevant:
+            print(f"[警告] {qid} 没有相关图")
+            continue
+        queries[qid] = {"img": f"query/{qid}.jpg", "relevant": relevant,
+                        "junk": sorted(query.junk), "roi": query.roi}
+        used.add(qid)
 
     if not queries:
         print("[错误] 没有解析到任何查询，检查 GT 目录结构")
@@ -118,23 +82,12 @@ def main() -> int:
     for stem, src in by_stem.items():
         if stem in used:
             continue
-        dst = db_dir / src.name
-        if args.copy:
-            if not dst.exists():
-                shutil.copy2(src, dst)
-        else:
-            link_or_copy(src, dst)
+        link_or_copy(src, db_dir / src.name, copy=args.copy)
         classes[stem] = stem.rsplit("_", 1)[0]
         n_db += 1
 
     for qid in used:
-        dst = q_dir / f"{qid}.jpg"
-        src = by_stem[qid]
-        if args.copy:
-            if not dst.exists():
-                shutil.copy2(src, dst)
-        else:
-            link_or_copy(src, dst)
+        link_or_copy(by_stem[qid], q_dir / f"{qid}.jpg", copy=args.copy)
 
     save_json(PATHS["relevance"], {"queries": queries, "classes": classes})
 
@@ -147,5 +100,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(main())

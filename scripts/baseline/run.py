@@ -11,10 +11,19 @@ import time
 import cv2
 import numpy as np
 
-import bow, config, dataset, evaluate
+if __package__:
+    from . import bow, config, dataset, evaluate
+else:
+    import bow
+    import config
+    import dataset
+    import evaluate
 
 try:
-    import plots          # 只出图；删掉本文件也不影响指标
+    if __package__:
+        from . import plots
+    else:
+        import plots
 except ImportError:
     plots = None
 

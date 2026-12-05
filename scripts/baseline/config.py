@@ -1,18 +1,18 @@
 """全局配置：路径、SIFT 参数、词典与编码参数。"""
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent      # 本项目所有路径都相对这里
+ROOT = Path(__file__).resolve().parents[2]
 
-IMAGES_DIR = ROOT / "oxbuild_images"
-GT_DIR = ROOT / "gt_files_170407"
+OXFORD_DIR = ROOT / "data" / "oxford5k"
+IMAGES_DIR = OXFORD_DIR / "images"
+GT_DIR = OXFORD_DIR / "gt"
 
-DATA_DIR = ROOT / "data"
+DATA_DIR = ROOT / "data" / "baseline"
 INDEX_DIR = DATA_DIR / "index"          # images.csv / queries.csv / gt.json
 FEATURE_DIR = DATA_DIR / "features"     # 每图一个 npz
 VOCAB_DIR = DATA_DIR / "vocab"          # K-均值中心
 BOW_DIR = DATA_DIR / "bow"              # BoW 矩阵
-RESULTS_DIR = ROOT / "results"
-DOCS_DIR = ROOT / "docs"
+RESULTS_DIR = DATA_DIR / "results"
 
 IMAGES_CSV = INDEX_DIR / "images.csv"
 QUERIES_CSV = INDEX_DIR / "queries.csv"
@@ -75,5 +75,5 @@ def bow_path(k, power=BOW_POWER, root_sift=True):
 
 
 def ensure_dirs():
-    for d in (INDEX_DIR, FEATURE_DIR, VOCAB_DIR, BOW_DIR, RESULTS_DIR, DOCS_DIR):
+    for d in (INDEX_DIR, FEATURE_DIR, VOCAB_DIR, BOW_DIR, RESULTS_DIR):
         d.mkdir(parents=True, exist_ok=True)

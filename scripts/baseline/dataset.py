@@ -10,7 +10,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-import config
+if __package__:
+    from . import config
+else:
+    import config
 
 
 # 图像读取
@@ -185,8 +188,11 @@ def build_index(images_dir=config.IMAGES_DIR, gt_dir=config.GT_DIR,
     if missing:
         raise FileNotFoundError(f"查询图像不在图像库中: {missing[:5]}")
 
+    image_root = images_dir.resolve()
+    if image_root.is_relative_to(config.ROOT):
+        image_root = image_root.relative_to(config.ROOT)
     write_csv([{"image_id": iid,
-                "path": os.path.join(images_dir.name, iid + ".jpg"),
+                "path": str(image_root / f"{iid}.jpg"),
                 "building": config.building_of(iid),
                 "is_query_image": int(iid in query_image_ids)} for iid in image_ids],
               out_dir / "images.csv", ["image_id", "path", "building", "is_query_image"])

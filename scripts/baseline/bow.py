@@ -8,7 +8,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-import config, dataset
+if __package__:
+    from . import config, dataset
+else:
+    import config
+    import dataset
 
 DESC_DIM, DESC_DTYPE = 128, np.float32   # SIFT 描述子 4×4×8 = 128 维
 

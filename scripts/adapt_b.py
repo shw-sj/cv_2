@@ -9,15 +9,16 @@ from pathlib import Path
 
 import numpy as np
 
-from config import PATHS, ROOT
+from config import PATHS
 from core.features import root_sift
 from core.utils import get_logger
 from core.vocab_tree import VocabTree
+from scripts.baseline import config as baseline_config
 
 log = get_logger("adapt")
 
-B_FEATURES = ROOT / "b_code" / "data" / "features" / "sift"
-B_VOCAB = ROOT / "b_code" / "data" / "vocab" / "sift_k4096.npz"
+B_FEATURES = baseline_config.feature_dir()
+B_VOCAB = baseline_config.vocab_path(4096)
 
 
 def adapt_vocab(src: Path, dst: Path) -> VocabTree:
@@ -81,7 +82,7 @@ def main() -> int:
     print(f"输出    {args.out_vocab}")
 
     ids = {p.stem for p in b_feat.glob("*.npz")}
-    print(f"入库    {len(ids)} 张（含 55 张查询图，排序时排除自身）")
+    print(f"输入    {len(ids)} 个特征文件")
 
     t0 = time.time()
     done, skipped = adapt_features(b_feat, Path(args.out_features), ids,

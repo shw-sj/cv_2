@@ -5,26 +5,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-import time
+from dataclasses import replace
+from pathlib import Path
 
-from config import PATHS
+from config import CFG, PATHS
+from core.evaluation import average_precision
+from core.oxford import load_queries
 from core.pipeline import Retriever
 from core.utils import load_json
-
-
-def average_precision(ranked: list[str], relevant: set[str], mode: str = "standard") -> float:
-    """standard：除以正样本总数（标准 AP）；hits：除以命中数（B 的口径）。"""
-    if not relevant:
-        return 0.0
-    precs = []
-    hits = 0
-    for i, rid in enumerate(ranked, 1):
-        if rid in relevant:
-            hits += 1
-            precs.append(hits / i)
-    if not precs:
-        return 0.0
-    return sum(precs) / (len(relevant) if mode == "standard" else len(precs))
 
 
 def main() -> int:
@@ -34,39 +22,51 @@ def main() -> int:
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--no-rerank", action="store_true", help="关闭几何重排，只跑词袋基线")
     ap.add_argument("--recall", type=int, default=10000, help="召回候选数，默认全库")
-    ap.add_argument("--ap-mode", choices=["standard", "hits"], default="standard")
+    ap.add_argument("--ap-mode", choices=["standard", "hits", "oxford"], default="standard")
     ap.add_argument("--verify-topk", type=int, default=0, help="验证候选数，0=用 config")
+    ap.add_argument("--gt", type=Path, help="直接读取官方标注目录，跳过 data/relevance.json")
+    ap.add_argument("--images", type=Path, default=PATHS["oxford_images"],
+                    help="使用 --gt 时的原始图片目录")
     args = ap.parse_args()
 
-    from config import CFG
+    cfg = replace(CFG)
     if args.no_rerank:
-        CFG.enable_rerank = False
+        cfg.enable_rerank = False
     if args.recall:
-        CFG.topk_recall = args.recall
+        cfg.topk_recall = args.recall
     if args.verify_topk:
-        CFG.verify_topk = args.verify_topk
-    retr = Retriever.from_dir()
+        cfg.verify_topk = args.verify_topk
+    retr = Retriever.from_dir(cfg)
     info = retr.info()
     print(f"数据源  {info['data_source']}   库图 {info['images']}   词表 {info['words']}")
     if info["data_source"] != "real":
         print("[警告] 当前是 mock 数据，指标没有意义")
 
-    rel = load_json(PATHS["relevance"])
-    queries = list(rel["queries"].items())
+    if args.gt is not None:
+        queries = [
+            (query.image_id, query.roi, query.relevant, query.junk)
+            for query in load_queries(args.gt)
+        ]
+        image_dir = args.images
+    else:
+        records = load_json(PATHS["relevance"])["queries"]
+        queries = [
+            (qid, rec.get("roi"), set(rec["relevant"]), set(rec.get("junk", [])))
+            for qid, rec in records.items()
+        ]
+        image_dir = PATHS["query_images"]
     if args.limit:
         queries = queries[: args.limit]
 
     aps, p10s, r10s, times, fails = [], [], [], [], 0
-    for n, (qid, rec) in enumerate(queries, 1):
-        img = PATHS["query_images"] / f"{qid}.jpg"
+    for n, (qid, roi, relevant, junk) in enumerate(queries, 1):
+        img = image_dir / f"{qid}.jpg"
         if not img.is_file():
             fails += 1
             continue
-        out = retr.retrieve(img, topk=args.topk, roi=rec.get("roi"))
-        junk = set(rec.get("junk", []))
+        out = retr.retrieve(img, topk=args.topk, roi=roi)
         ranked = [r["img_id"] for r in out["results"]
                   if r["img_id"] != qid and r["img_id"] not in junk]
-        relevant = set(rec["relevant"])
         top10 = ranked[:10]
         hit10 = sum(1 for r in top10 if r in relevant)
 

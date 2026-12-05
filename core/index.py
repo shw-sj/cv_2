@@ -143,7 +143,7 @@ def build_index(feature_dir, vocab, cfg=CFG, data_source: str = "real") -> Inver
     feature_dir = Path(feature_dir)
     files = sorted(feature_dir.glob("*.npz"))
     if not files:
-        raise EmptyIndexError(f"特征目录为空：{feature_dir}（请先运行 scripts/build_features.py）")
+        raise EmptyIndexError(f"特征目录为空：{feature_dir}。请准备特征或运行 scripts.adapt_b。")
 
     def pairs():
         for f in files:

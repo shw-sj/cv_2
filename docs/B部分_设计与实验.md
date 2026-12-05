@@ -4,16 +4,16 @@
 
 我负责检索系统中从像素到词袋向量的那一段：把原始数据整理成可评估的索引，把每张图变成 SIFT 描述子，用聚类学到视觉词典，再把图像编码成 tf-idf 词袋向量，最后按 Oxford5k 协议给出可复现的评估与消融结果。
 
-| 内容 | 代码 | 产物 |
+| 内容 | 代码（`scripts/baseline/` 下） | 产物（`data/baseline/` 下） |
 |---|---|---|
-| 数据构建 | `dataset.py`、`run.py`（index） | `data/index/*.csv`、`gt.json` |
-| 特征提取 | `bow.py`、`run.py`（extract） | `data/features/sift/*.npz` |
-| 词典训练 | `bow.py`、`run.py`（vocab） | `data/vocab/sift_k*.npz` |
-| BoW 编码 | `bow.py`、`run.py`（encode） | `data/bow/sift_k*_p0.5.npz` |
+| 数据构建 | `dataset.py`、`run.py`（index） | `index/*.csv`、`index/gt.json` |
+| 特征提取 | `bow.py`、`run.py`（extract） | `features/sift/*.npz` |
+| 词典训练 | `bow.py`、`run.py`（vocab） | `vocab/sift_k*.npz` |
+| BoW 编码 | `bow.py`、`run.py`（encode） | `bow/sift_k*_p0.5.npz` |
 | 评估与消融 | `evaluate.py`、`run.py`（eval、experiments） | `results/*.csv/json/png` |
 | 文档插图 | `plots.py`（可选，只画图） | `results/*.png`（本文引用 `docs/img/`） |
 
-全部步骤由 `python run.py` 一次跑完：文件顶部的 `TASKS` 决定跑哪几步，已生成的产物自动跳过，所以重复运行是安全的。参与计算的五个文件共 1367 行（`config.py` 79、`dataset.py` 282、`bow.py` 473、`evaluate.py` 207、`run.py` 326），没有命令行参数；`plots.py` 另有 161 行，只负责出图，删掉它指标照样算，只是少几张插图。出图写在 `results/`，本文引用的 6 张图另存了一份在 `docs/img/`，用相对路径引用，所以报告单独拷走也能正常显示。本文数字来自一次完整运行（随机种子固定为 2024，可复现）。
+项目根目录下执行 `python -m scripts.baseline.run`。文件顶部的 `TASKS` 决定执行步骤，已有的特征、词表和编码产物可以续用。可选的 `plots.py` 生成图表到 `data/baseline/results/`，本文引用的 6 张图位于 `docs/img/`。本文数字来自一次完整运行，随机种子为 2024。
 
 ## 2 数据构建
 
@@ -132,8 +132,10 @@ mAP 为 55 个查询 AP 的均值，另报 P@5、P@10、R@10 与首个正样本�
 
 ## 8 与成员 A、C 的接口
 
+下例用于单独调用 B 的词袋基线。A 的特征适配和 C 的桌面检索接口见[接口与数据格式](INTERFACE.md)。
+
 ```python
-import bow, config, dataset
+from scripts.baseline import bow
 
 index = bow.BowIndex(k=1024, power=0.5).load()
 print(index.search_image("query.jpg", topk=10, roi=(136, 34, 648, 955)))

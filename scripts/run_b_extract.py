@@ -1,32 +1,31 @@
 # -*- coding: utf-8 -*-
-"""用 B 的实现单进程提特征 + 训词表。
-"""
+"""用 B 的实现单进程提取特征并训练词表。"""
 from __future__ import annotations
 
-import os
+import argparse
 import sys
 import time
 from pathlib import Path
 
-# 中文路径会让 cv2.imread 先失败一次再回退，这里把 OpenCV 的告警压掉
-os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
+import cv2
 
-ROOT = Path(__file__).resolve().parents[1]
-B_DIR = str(ROOT / "b_code")
-sys.path.insert(0, B_DIR)
-
-import cv2          # noqa: E402
-import bow          # noqa: E402
-import config       # noqa: E402
-import dataset      # noqa: E402
-
-try:
-    cv2.setLogLevel(0)
-except Exception:
-    pass
+from scripts.baseline import bow, config, dataset
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--images", type=Path, help="Oxford5k 原始图片目录")
+    parser.add_argument("--gt", type=Path, help="Oxford5k 官方标注目录")
+    parser.add_argument("--k", type=int, default=config.VOCAB_SIZE_DEFAULT, help="词表大小")
+    args = parser.parse_args()
+    if args.k < 1:
+        parser.error("--k 必须为正数")
+
+    if args.images or args.gt or not config.IMAGES_CSV.is_file():
+        dataset.build_index(images_dir=args.images or config.IMAGES_DIR, gt_dir=args.gt or config.GT_DIR)
+
+    if hasattr(cv2, "setLogLevel"):
+        cv2.setLogLevel(0)
     index = dataset.ImageIndex.load()
     ids = list(index.ids)
     params = dict(config.SIFT_PARAMS)
@@ -51,9 +50,11 @@ def main() -> int:
         print(f"提取完成，失败 {len(fails)} 张", flush=True)
         for iid, err in fails[:10]:
             print(f"  失败 {iid}: {err}", flush=True)
+        if fails:
+            return 1
 
-    print("开始训词表 K=1024（B 的 train_vocabulary）", flush=True)
-    bow.train_vocabulary(k=config.VOCAB_SIZE_DEFAULT, verbose=True)
+    print(f"开始训词表 K={args.k}", flush=True)
+    bow.train_vocabulary(k=args.k, verbose=True)
     print("词表完成", flush=True)
     return 0
 

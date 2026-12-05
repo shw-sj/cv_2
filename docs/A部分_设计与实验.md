@@ -11,7 +11,7 @@
 | 召回与打分 | `core/search.py` | top-N 候选与余弦分 |
 | 空间重排 | `core/verify.py` | 内点数、仿射矩阵、WGC 支持度 |
 | 词表结构 | `core/vocab_tree.py` | 平铺/层次 k-means 的加载与分配 |
-| 数据适配 | `tools/adapt_b.py`、`tools/check_build.py` | B 格式 → 本项目格式；13 项自检 |
+| 数据适配 | `scripts/adapt_b.py` | B 格式 → 本项目索引输入 |
 | 评测 | `scripts/evaluate.py` | mAP / P@10 / R@10 / 延迟 |
 
 参与计算的 7 个核心模块共 1634 行（`features.py` 324、`pipeline.py` 273、`index.py` 255、`verify.py` 254、`vocab_tree.py` 214、`utils.py` 190、`search.py` 124），命令行与评测脚本 399 行。除 numpy 与 OpenCV 外没有第三方依赖，没有使用深度学习或预训练模型。
@@ -186,6 +186,8 @@ WGC 是唯一"既提精度又降延迟"的模块：+1.5 mAP，同时把延迟从
 五个问题里有三个的共同特征是"不报错、只是分数变差"，所以实验必须同时看 mAP 与延迟、看正负样本的分布，而不能只看"程序跑通了"。
 
 ## 9 与成员 B、C 的接口
+
+桌面操作见[运行指南](C操作指南.md)，当前返回格式见[接口与数据格式](INTERFACE.md)。
 
 ```python
 from core.pipeline import Retriever

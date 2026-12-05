@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检索总入口：装配 → 召回 → 重排 → 融合 → 返回 JSON。""" 
-
+"""检索总入口：装配 → 召回 → 重排 → 融合 → 返回 JSON。"""
 
 from __future__ import annotations
 
@@ -15,9 +14,15 @@ from config import CFG, PATHS, USE_MOCK
 from core.features import extract, extract_from_array
 from core.index import InvertedIndex, build_index_from_pairs
 from core.search import search
-from core.utils import (BadImageError, DataMismatchError, EmptyIndexError,
-                        MissingArtifactError, crop_roi, get_logger, imread_rgb,
-                        now_stamp)
+from core.utils import (
+    BadImageError,
+    DataMismatchError,
+    MissingArtifactError,
+    crop_roi,
+    get_logger,
+    imread_rgb,
+    now_stamp,
+)
 from core.verify import fusion_score, verify_pair
 from core.vocab_tree import VocabTree
 
@@ -110,8 +115,6 @@ class MockStore:
             yield img_id, self._data[img_id][1]
 
 
-#检索器
-
 class Retriever:
     def __init__(self, vocab: VocabTree, index: InvertedIndex, store,
                  cfg=CFG, data_source: str = "real"):
@@ -123,8 +126,6 @@ class Retriever:
         self._db_cache: OrderedDict[str, tuple] = OrderedDict()
         self._lock = threading.Lock()
         self.last_timing: dict = {}
-
-    #装配
 
     @classmethod
     def from_dir(cls, cfg=CFG, auto_mock: bool = True) -> "Retriever":
@@ -141,9 +142,13 @@ class Retriever:
             return cls._build_mock(cfg)
 
         store = RealStore(PATHS["features"])
-        if len(store.ids) < index.n_images:
+        missing = sorted(set(index.img_ids) - set(store.ids))
+        if missing:
+            examples = "、".join(missing[:3])
             raise DataMismatchError(
-                f"特征文件 {len(store.ids)} 个 < 索引记录 {index.n_images} 张，请重建索引")
+                f"{store.dir} 缺少索引中的 {len(missing)} 个特征文件，如 {examples}。"
+                "请补齐特征，或用现有特征重建索引。"
+            )
         return cls(vocab, index, store, cfg, index.meta.data_source)
 
     @classmethod
@@ -154,8 +159,6 @@ class Retriever:
         index = build_index_from_pairs(store.pairs(), vocab, cfg=cfg, data_source="mock")
         log.warning("已启用 mock 数据：%s", index)
         return cls(vocab, index, store, cfg, "mock")
-
-    #查询
 
     def retrieve(self, image_path, topk: int = 20, roi=None) -> dict:
         path = Path(image_path)
@@ -171,7 +174,7 @@ class Retriever:
         elif roi is not None:
             # Oxford5k 协议：查询图按 ROI 裁剪后再提特征。
             # 关键点坐标要加回 ROI 偏移，否则和库图的整图坐标不在同一参考系，
-            # RANSAC 会一个内点都找不到（B 的 README 第 4.2 节专门提醒过）。
+            # 方便后续用原图坐标做几何验证。
             kp, desc = extract_from_array(crop_roi(imread_rgb(path), roi))
             x1, y1 = min(roi[0], roi[2]), min(roi[1], roi[3])
             kp[:, 0] += float(x1)
@@ -269,6 +272,6 @@ class Retriever:
         }
 
 
-def retrieve(image_path, topk: int = 20) -> dict:
+def retrieve(image_path, topk: int = 20, roi=None) -> dict:
     """模块级便捷函数。每次调用都会重新装配，只建议脚本里用。"""
-    return Retriever.from_dir().retrieve(image_path, topk=topk)
+    return Retriever.from_dir().retrieve(image_path, topk=topk, roi=roi)

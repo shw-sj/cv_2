@@ -9,13 +9,21 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-import bow, config, dataset
+if __package__:
+    from . import bow, config, dataset
+else:
+    import bow
+    import config
+    import dataset
 
 
 def _plots():
     """绘图模块是可选的：没提交 plots.py 时返回 None。"""
     try:
-        import plots
+        if __package__:
+            from . import plots
+        else:
+            import plots
     except ImportError:
         return None
     return plots
