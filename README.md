@@ -187,6 +187,8 @@ out = r.retrieve("query.jpg", topk=20)
 **clone 后没有 `data/`**：仓库不含图片和特征（`artifacts/index/` 已带）。
 按第 3 节放 Oxford5k 原图与 GT，再跑 `make_oxford_split` →
 B 的特征 / 词表 → `adapt_b`；index 已有，改了 features 才重建。
+注意：index 在、features 缺失时 `Retriever.from_dir()` 会抛
+`DataMismatchError`（不会回退 mock）；只做界面联调用 `USE_MOCK=1`。
 
 **用错解释器**：换成没装 OpenCV 的 Python，查询特征会退回内置迷你 SIFT，
 与 B 的词表不匹配，结果全乱。确认 `Retriever.from_dir().info()` 里

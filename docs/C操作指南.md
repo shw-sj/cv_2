@@ -36,8 +36,8 @@ relevance.json    → data/relevance.json    （可选，官方查询 demo 用�
 `artifacts/index/`、`artifacts/vocab.npz` 已在仓库；原图三个人都有，
 C 把 5063 张 jpg 放到 `data/oxford5k/images/` 即可，不用再传 `oxford5k.zip`。
 
-只做界面联调的话，什么都不用要：`Retriever.from_dir()` 找不到 index/vocab
-会自动回退 mock，但结果是假数据。
+只做界面联调：设置环境变量 `USE_MOCK=1` 让 `Retriever.from_dir()` 走 mock；
+否则 index/vocab 已在仓库、features 缺失时会抛 `DataMismatchError`，不会自动回退。
 
 ## 2. 一次性准备
 
@@ -94,7 +94,7 @@ python -c "from core.pipeline import Retriever; r=Retriever.from_dir(); print(r.
 
 期望：`data_source: real`、`images: 5063`、`words: 4096`。
 
-- 显示 `mock`：`artifacts/index` 或 `artifacts/vocab.npz` 被误删（正常 clone 不会）。
+- 显示 `mock`：设置了 `USE_MOCK=1`，或 `artifacts/index`/`vocab.npz` 被移走。
 - 抛 `DataMismatchError`：`data/features` 少于 5063，或没解压到 `data/features`。
 
 再跑一张真实查询：
@@ -194,8 +194,8 @@ def image(name):
 
 ## 4. 常见问题
 
-**启动后 `data_source` 是 mock**：`artifacts/index` 或 `artifacts/vocab.npz`
-被误删。两者都在仓库里；正常 clone 不会出现。
+**启动后 `data_source` 是 mock**：设置了 `USE_MOCK=1`，或 index/vocab 被移走。
+两者都在仓库里；正常 clone 是 real，但 features 缺失会抛 `DataMismatchError`。
 
 **抛 `DataMismatchError`**：`data/features` 的文件数少于索引的 5063 张。
 重新解压 `features.zip` 到 `data/`，或重建索引。
