@@ -1,17 +1,26 @@
-#数据
-gt_files_170407/
-oxbuild_images/
-
-#vs配置文件
-.vscode/
-Courseware/
-
-作业题目及分工.txt
-plots.py
-
-# 中间产物（可由 run.py 复现，占空间，不进仓库）
-results/
-_run_log.txt
+# 原始数据与中间产物（体积大，不入库）
 data/
+artifacts/*
+!artifacts/vocab.npz
+artifacts/tmp/
+artifacts/eval/
+
+# B 的数据、结果与外部数据链接
+b_code/data/
+b_code/results/
+b_code/oxbuild_images/
+b_code/gt_files_170407/
+
+# Python / 工具缓存
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 本地临时目录
+.tmp/
+.dsh-acl-recovery/
+
+# 系统文件
+Thumbs.db
+.DS_Store

@@ -1,79 +1,83 @@
-"""全局配置：路径、SIFT 参数、词典与编码参数。"""
+# -*- coding: utf-8 -*-
+"""全局配置：所有超参集中在这里，禁止散落在业务代码里。
+
+改参数只改这个文件；文档里的"实验参数表"就是从这里抄的。
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent      # 本项目所有路径都相对这里
+# ---------------------------------------------------------------- 路径
+ROOT = Path(__file__).resolve().parent
 
-IMAGES_DIR = ROOT / "oxbuild_images"
-GT_DIR = ROOT / "gt_files_170407"
+PATHS = {
+    "db_images": ROOT / "data" / "db",
+    "query_images": ROOT / "data" / "query",
+    "features": ROOT / "data" / "features",
+    "artifacts": ROOT / "artifacts",
+    "vocab": ROOT / "artifacts" / "vocab.npz",
+    "index": ROOT / "artifacts" / "index",
+    "relevance": ROOT / "data" / "relevance.json",
+    "eval_out": ROOT / "artifacts" / "eval",
+}
 
-DATA_DIR = ROOT / "data"
-INDEX_DIR = DATA_DIR / "index"          # images.csv / queries.csv / gt.json
-FEATURE_DIR = DATA_DIR / "features"     # 每图一个 npz
-VOCAB_DIR = DATA_DIR / "vocab"          # K-均值中心
-BOW_DIR = DATA_DIR / "bow"              # BoW 矩阵
-RESULTS_DIR = ROOT / "results"
-DOCS_DIR = ROOT / "docs"
-
-IMAGES_CSV = INDEX_DIR / "images.csv"
-QUERIES_CSV = INDEX_DIR / "queries.csv"
-GT_JSON = INDEX_DIR / "gt.json"
-STATS_JSON = INDEX_DIR / "dataset_stats.json"
-
-# 11 个有查询的建筑（每类 5 个查询），其余 6 类只作干扰
-QUERY_BUILDINGS = ["all_souls", "ashmolean", "balliol", "bodleian", "christ_church",
-                   "cornmarket", "hertford", "keble", "magdalen", "pitt_rivers",
-                   "radcliffe_camera"]
-DISTRACTOR_BUILDINGS = ["jesus", "new", "oriel", "oxford", "trinity", "worcester"]
-ALL_BUILDINGS = sorted(QUERY_BUILDINGS + DISTRACTOR_BUILDINGS, key=len, reverse=True)
-
-# SIFT：nfeatures=1500 把描述子总量压到约 7M，mAP 基本不掉
-SIFT_PARAMS = dict(nfeatures=1500, nOctaveLayers=3,    # 每个 octave 3 层 DoG
-                   contrastThreshold=0.04,             # 低对比度极值阈值
-                   edgeThreshold=10,                   # 边缘响应阈值
-                   sigma=1.6)                          # 输入图已按 σ=1.6 模糊
-
-ROOT_SIFT = True      # 编码时施加 rootSIFT；npz 里存原始描述子
-MAX_SIDE = None       # 读图时长边上限，None = 不缩放
-
-VOCAB_SIZE_DEFAULT = 1024
-VOCAB_SIZES = (256, 1024, 4096, 8192)
-VOCAB_TRAIN_IMAGES = 2500         # 抽样图像数（已排除 55 张查询图）
-VOCAB_SAMPLE_PER_IMAGE = 100      # 每图采样描述子数，合计约 25 万
-VOCAB_KMEANS_ITERS = 25
-VOCAB_KMEANS_TOL = 1e-4
-VOCAB_SEED = 2024
-
-BOW_POWER = 0.5       # tf 的幂律归一化
-BOW_L2 = True         # 末尾 L2 归一化，内积即余弦相似度
-QUERY_MODE_DEFAULT = "roi"   # roi = 按 gt 裁查询区域；full = 整张查询图
-NUM_WORKERS = 12
+for _p in (PATHS["db_images"], PATHS["query_images"], PATHS["features"],
+           PATHS["artifacts"], PATHS["eval_out"]):
+    _p.mkdir(parents=True, exist_ok=True)
 
 
-def building_of(image_id):
-    """由 image_id 取建筑名；按 `_` 切分会截断，故用最长前缀匹配。"""
-    for b in ALL_BUILDINGS:
-        if image_id.startswith(b + "_"):
-            return b
-    return "unknown"
+# ---------------------------------------------------------------- 超参
+@dataclass
+class Config:
+    # --- 特征（与 B 的 SIFT 配置对齐） ---
+    sift_nfeatures: int = 1500     # cv2.SIFT 的关键点上限
+    root_sift: bool = True         # 描述子做 rootSIFT（L1 → sqrt → L2）
+
+    # --- 词表 ---
+    vocab_k: int = 10          # 每层分支数
+    vocab_depth: int = 2       # 层数：1=平铺 k-means，2=10^2，3=10^3
+    vocab_seed: int = 42       # 固定种子，保证可复现
+    vocab_sample_desc: int = 200_000   # 训练词表最多采样多少描述子
+
+    # --- 检索 ---
+    topk_recall: int = 50      # 召回阶段取多少候选
+    verify_topk: int = 20      # 实际做几何验证的候选数
+    stopword_ratio: float = 0.0    # 0 = 不做停用词（与 B 对齐）；0.02 = 去掉最高频 2%
+    tf_scheme: str = "sqrt"    # raw / sqrt / log —— 消融时改这里
+    idf_scheme: str = "log"    # log / none
+
+    enable_rerank: bool = True    # 评测基线时用 --no-rerank 关掉
+
+    # --- 几何验证（A 的 verify.py） ---
+    ratio: float = 0.75        # Lowe ratio test
+    ransac_iters: int = 200
+    ransac_thresh: float = 6.0  # 内点像素误差
+    min_inliers: int = 4        # 少于该值视为未命中
+    min_promote: int = 10       # 内点数达到该值才允许插到词袋排序之前
+    wgc_enabled: bool = True
+    wgc_min_support: int = 3    # 弱几何一致性最小支持度
+    wgc_scale_bins: int = 10
+    wgc_angle_bins: int = 10
+    score_bow_weight: float = 0.35   # 融合分 = w*bow_norm + (1-w)*inlier_norm
+
+    # --- 系统 ---
+    max_image_mb: int = 10
+    request_timeout_s: float = 10.0
+    seed: int = 42
+
+    def to_dict(self) -> dict:
+        return asdict(self)
 
 
-def feature_dir():
-    return FEATURE_DIR / "sift"
+CFG = Config()
+
+# 环境变量开关：USE_MOCK=1 时即使有真数据也走 mock（联调用）
+USE_MOCK = os.environ.get("USE_MOCK", "0") == "1"
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
 
 
-def _suffix(root_sift):
-    """关闭 rootSIFT 的配置加 `_raw`，避免覆盖默认产物。"""
-    return "" if root_sift else "_raw"
-
-
-def vocab_path(k, root_sift=True):
-    return VOCAB_DIR / f"sift_k{k}{_suffix(root_sift)}.npz"
-
-
-def bow_path(k, power=BOW_POWER, root_sift=True):
-    return BOW_DIR / f"sift_k{k}_p{power:g}{_suffix(root_sift)}.npz"
-
-
-def ensure_dirs():
-    for d in (INDEX_DIR, FEATURE_DIR, VOCAB_DIR, BOW_DIR, RESULTS_DIR, DOCS_DIR):
-        d.mkdir(parents=True, exist_ok=True)
+# 版本号：索引与词表都要带，加载时对不上直接报错，不给"查出一堆错图"的机会
+INDEX_FORMAT_VERSION = 3
+FEATURE_FORMAT_VERSION = 1

@@ -1,0 +1,17 @@
+#数据
+gt_files_170407/
+oxbuild_images/
+
+#vs配置文件
+.vscode/
+Courseware/
+
+作业题目及分工.txt
+plots.py
+
+# 中间产物（可由 run.py 复现，占空间，不进仓库）
+results/
+_run_log.txt
+data/
+__pycache__/
+*.pyc

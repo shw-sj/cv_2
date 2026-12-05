@@ -1,279 +1,140 @@
-# 成员 B 部分：SIFT + 词袋图像检索
+# 图像检索系统（Oxford5k）
 
-这份代码负责查全链路的**前半段**：建库、提特征、训词典、编码成 BoW 向量、算 mAP。
-检索排序的**后半段**（倒排索引加速、RANSAC 空间重排）在成员 A 那边；界面在成员 C 那边。
+SIFT + 词袋 + 倒排索引 + RANSAC 空间重排的实例检索系统。给一张图，返回库中
+包含同一目标的其他图片。
 
-- 报告（设计思路与实验）：`docs/B部分_设计与实验.md`
-- 本文档：怎么跑、产物长什么样、A 和 C 怎么接
-
-数据规模：5063 张图、55 个查询、2840 个正样本（平均 51.6 个/查询）、11 类建筑。
-
----
-
-## 1. 文件
-
-| 文件                   | 行数 | 作用                          |   是否提交   |
-| ---------------------- | ---: | ----------------------------- | :----------: |
-| `config.py`          |   79 | 所有路径与参数                |      是      |
-| `dataset.py`         |  282 | 解析标注、建索引、读图        |      是      |
-| `bow.py`             |  473 | SIFT、词典、BoW、`BowIndex` |      是      |
-| `evaluate.py`        |  207 | AP / mAP / P@K / R@K          |      是      |
-| `run.py`             |  326 | 流水线入口（点运行即可）      |      是      |
-| `plots.py`           |  161 | 只画图，指标不依赖它          | **否** |
-| `requirements-B.txt` |   — | 依赖清单                      |      是      |
-| `docs/B部分_设计与实验.md` |   — | 设计文档（约 2000 字）   |      是      |
-| `docs/img/*.png`     |   — | 文档引用的 6 张插图           |      是      |
-
-没有命令行参数。所有开关都是 `run.py` 顶部的常量。
-
-文档插图放在 `docs/img/`，文档里用 `img/xxx.png` 相对路径引用；`results/` 被 `.gitignore` 忽略也不影响报告显示。
+- 不使用深度学习与预训练模型（课程要求）
+- 可解释：每条结果都能追溯到具体的视觉词与几何内点
+- 单机 CPU，无 GPU 依赖
 
 ---
 
-## 2. 运行
+## 1. 目录结构
+
+```
+图像检索/
+├─ README.md                 本文档
+├─ config.py                 全部超参（路径、SIFT、词表、检索、验证）
+├─ INTERFACE.md              接口契约（部分内容已被实现取代，以代码为准）
+│
+├─ core/                     A：检索核心（库，不含命令行）
+│  ├─ features.py            SIFT 提取（cv2 优先，无 OpenCV 时用内置兜底）
+│  ├─ vocab_tree.py          层次 / 平铺 k-means 词表
+│  ├─ index.py               倒排索引：构建、校验、存取
+│  ├─ search.py              tf-idf 打分、top-k
+│  ├─ verify.py              同词匹配 + ratio + WGC + RANSAC
+│  ├─ pipeline.py            retrieve() 总入口（C 只调这个）
+│  └─ utils.py               读图（中文路径安全）、哈希、日志、异常
+│
+├─ scripts/                  A：命令行入口
+│  ├─ build_index.py         特征 + 词表 → artifacts/index/
+│  ├─ evaluate.py            mAP / P@10 / R@10 / 延迟
+│  └─ make_oxford_split.py   原图 + GT → data/db、data/query、relevance.json
+│
+├─ tools/                    一次性工具（不属于交付链路）
+│  ├─ run_b_extract.py       用 B 的函数单进程提特征 + 训词表
+│  ├─ adapt_b.py             B 的产物 → 本项目的特征/词表格式
+│  └─ check_build.py         建库自检（13 项）
+│
+├─ b_code/                   B 的仓库（原样克隆，不改源码）
+│  ├─ bow.py / dataset.py / evaluate.py / run.py / config.py
+│  ├─ docs/                  B 的设计文档与插图
+│  ├─ oxbuild_images         → data/oxford5k/images（junction）
+│  ├─ gt_files_170407        → data/oxford5k/gt（junction）
+│  └─ data/                  B 生成的词表（特征可删，见第 5 节）
+│
+├─ data/
+│  ├─ oxford5k/images/       5063 张原图（唯一副本）
+│  ├─ oxford5k/gt/           220 个官方标注 txt
+│  ├─ db/                    5008 张库图（指向原图的硬链接）
+│  ├─ query/                 55 张查询图（硬链接）
+│  ├─ features/              5063 个适配后特征（rootSIFT，1.8 GB）
+│  └─ relevance.json         55 查询 / 2785 相关对（good∪ok）
+│
+└─ artifacts/
+   ├─ vocab.npz              K=4096 平铺词表
+   ├─ index/                 倒排索引（37 MB，7 个文件）
+   └─ eval/                  评测输出（预留）
+```
+
+## 2. 数据流
+
+```
+图片 ──B: SIFT──> features/*.npz ──B: k-means──> vocab.npz
+                                      │
+                     A: 量化 + 建倒排  ▼
+                              artifacts/index/
+                                      │
+查询图 ──ROI 裁剪──> SIFT ──> 召回 top-N ──> RANSAC 重排 ──> JSON ──> C 的界面
+```
+
+索引不跨人传递：B 给“特征 + 词表”，索引由 A 构建，C 只调 `retrieve()`。
+
+## 3. 常用命令
+
+解释器统一用装了 OpenCV 的 **Python 3.13**：
 
 ```powershell
-
-python run.py            # IDE 里直接点运行也一样
+$py = "C:\Users\20472\AppData\Local\Programs\Python\Python313\python.exe"
+cd G:\图像检索
 ```
 
-需要目录里已有 `oxbuild_images/`（5063 张 jpg）和 `gt_files_170407/`（55×4 个 txt）。
-
-运行哪个步骤，改 `run.py:43` 的 `TASKS`：
+| 目的 | 命令 | 耗时 |
+|---|---|---|
+| 自检 | `& $py -m tools.check_build` | 5 秒 |
+| 建索引 | `& $py -m scripts.build_index` | 4 分钟 |
+| 评测（基线） | `& $py -m scripts.evaluate --no-rerank --recall 6000 --topk 6000` | 1 分钟 |
+| 评测（重排） | `& $py -m scripts.evaluate --recall 6000 --topk 6000` | 6 分钟 |
+| 单张查询 | 见下 | 1 秒 |
 
 ```python
-TASKS = ["index", "extract", "vocab", "encode", "eval", "experiments"]
+from core.pipeline import Retriever
+r = Retriever.from_dir()              # 启动时一次
+out = r.retrieve("query.jpg", topk=20)
 ```
 
-| 步骤            | 产物                             |   首次耗时 | 说明                                       |
-| --------------- | -------------------------------- | ---------: | ------------------------------------------ |
-| `index`       | `data/index/` 4 个文件         |      0.3 s | 解析标注、校验 ROI                         |
-| `extract`     | `data/features/sift/*.npz`     | 3 分 14 秒 | 16 进程，26.1 张/秒                        |
-| `vocab`       | `data/vocab/sift_k*.npz`       |      21 分 | 5 份词典：K=256/1024/4096/8192 + 原始 SIFT |
-| `encode`      | `data/bow/sift_k*_p*.npz`      |     5 分 20 秒 | 5 份矩阵，消融需要，缺一不可               |
-| `eval`        | `results/sift_k1024_roi_*`     |        3 s | 主方案指标                                 |
-| `experiments` | `results/experiments.*`        |       26 s | 8 组消融                                   |
+## 4. 指标（Oxford5k，55 查询）
 
-首次完整跑约 **30 分钟**；产物齐全后再点一次约 **40 秒**（自动跳过已有产物）。
-只想快速看到指标时把 `K_LIST = [1024]`、`TASKS` 去掉 `experiments`，约 **6 分钟**。
+| 配置 | mAP | P@10 | R@10 | p50 |
+|---|---|---|---|---|
+| K=4096 纯词袋 | 0.2892 | 0.4673 | 0.2075 | 82 ms |
+| K=4096 + RANSAC | **0.3204** | **0.5018** | **0.2179** | 818 ms |
 
-常用开关：
+### 4.1 怎么验收（从便宜到贵）
 
-```python
-WORKERS = 16        # 进程数
-LIMIT = None        # 调试时改 200，只跑前 200 张
-K_LIST = [1024]     # 只想快速验证时只训一个 K
-OVERWRITE = False   # True = 强制重算
-FIGURES = True      # False = 不出图（plots.py 缺失时也会自动跳过）
-```
+| 层级 | 命令 | 通过标准 |
+|---|---|---|
+| 1 自检 | `& $py -m tools.check_build` | 13/13 项，3–5 秒 |
+| 2 基线 | `& $py -m scripts.evaluate --no-rerank --recall 6000 --topk 6000` | 55 查询，mAP 0.2892 ±0.005 |
+| 3 重排 | `& $py -m scripts.evaluate --recall 6000 --topk 6000` | mAP 0.3204 ±0.005，比基线高 |
+| 4 定性 | 自己拿一张图调 `retrieve()` | 同目标排前面，inliers > 0，分数降序 |
 
----
+自检的顺序是“环境 → 数据 → 特征 → 词表 → 索引 → 同源 → 装配 → 单查询 →
+库内自查 → 异常”，任一项失败即停并给出原因，不会掩盖后面的真问题。
 
-## 3. 产物格式
+延迟数字依赖机器（p50 差一两百毫秒正常）；mAP / P@10 / R@10 在同样的 55 查询和
+同一份索引上应当逐位复现，对不上说明代码或数据被改过，不要只看“能查出图”就收工。
 
-### 3.1 `data/index/`
+## 5. 磁盘占用与可删项
 
-`images.csv`：`image_id, path, building, is_query_image`
+| 项 | 大小 | 能否删 |
+|---|---|---|
+| `data/oxford5k/images` | 1.9 GB | ❌ 原图唯一副本（db/query 是它的硬链接） |
+| `data/features` | 1.8 GB | ❌ 检索时要用 |
+| `b_code/data/features` | 3.5 GB | ⚠️ 只在重训词表时需要，可删 |
+| `b_code/data/vocab` | 3 MB | ❌ 词表来源 |
+| `artifacts/index` | 37 MB | ❌ 检索要用 |
+| `oxbuild_images.tgz` | 1.9 GB | ⚠️ 备份，删除需要重启（句柄占用） |
 
-`queries.csv`：`query_id, image_id, x1, y1, x2, y2, building, n_good, n_ok, n_junk, n_positives`
-ROI 坐标是**左上原点**，`(x1, y1)` 左上、`(x2, y2)` 右下。
+## 6. 常见问题
 
-`gt.json`：`query_id -> {image_id, roi, building, good, ok, junk, positives}`
-`positives = good ∪ ok`，`junk` 排序时要剔除。
+**用错解释器**：换成没装 OpenCV 的 Python，查询特征会退回内置迷你 SIFT，
+与 B 的词表不匹配，结果全乱。认出方法：`tools.check_build` 里“检索器装配”
+仍显示 real，但查询分数异常低。
 
-`dataset_stats.json`：总数、每类建筑的图像/查询/正样本数、协议说明。
+**用户上传的是库里的图**：它会以 score≈1.0 排第一。界面应标注“已在库中”。
 
-### 3.2 `data/features/sift/<image_id>.npz`
+**结果里的图片 404**：索引包含 5063 张（含 55 张查询图），静态目录要覆盖
+`data/db` 与 `data/query`，或直接挂 `data/oxford5k/images`。
 
-| 键       | 形状 / 类型         | 含义                                                |
-| -------- | ------------------- | --------------------------------------------------- |
-| `kp`   | `[N,5]` float32   | `x, y, size, angle, response`，**整图坐标** |
-| `desc` | `[N,128]` float32 | SIFT 原始描述子（L2 未归一化）                      |
-| `meta` | JSON 字符串         | `params / width / height / n_kp / time_ms / roi`  |
-
-一图一个文件，加载就是 `np.load(path)`。
-
-### 3.3 `data/vocab/sift_k<K>.npz`
-
-`centroids [K,128]`、`meta`（`k, n_descriptors, n_iter, final_inertia, time_s`）。
-
-### 3.4 `data/bow/sift_k<K>_p<power>.npz`
-
-| 键            | 形状                  | 含义                             |
-| ------------- | --------------------- | -------------------------------- |
-| `matrix`    | `[N_db, K]` float32 | 每行一个 L2 归一化的 tf-idf 向量 |
-| `idf`       | `[K]`               | `log(N/df)`                    |
-| `image_ids` | `[N_db]`            | 与 `matrix` 行一一对应         |
-| `counts`    | `[N_db, K]` int32   | 原始词频（调试用）               |
-| `meta`      | JSON                  | 编码参数与统计                   |
-
-### 3.5 `results/`
-
-- `experiments.csv / .md / _full.json`：8 组消融
-- `sift_k1024_roi_per_query.csv`：每个查询的 AP
-- `sift_k1024_roi_summary.json`：mAP / P@K / R@K / 按建筑分解
-- `report_sift_k1024_roi.md`：便于粘贴的表格
-- `*.png`：关键点、词典收敛、词频、PR 曲线、检索示例、消融对比
-
-### 3.6 `docs/img/`
-
-文档里引用的 6 张图：`fig_kp_sift.png`、`fig_vocab_inertia_sift_k1024.png`、`fig_word_usage_sift_k1024.png`、`sift_k1024_roi_pr.png`、`sift_k1024_roi_examples.png`、`fig_exp_compare.png`，文档用 `img/xxx.png` 相对路径引用。重跑后如果想刷新这些图，手动从 `results/` 复制同名文件覆盖即可。
-
----
-
-## 4. 给成员 A：重排接口
-
-### 4.1 粗排
-
-```python
-import bow
-
-idx = bow.BowIndex(k=1024, power=0.5).load()      # 加载 BoW 矩阵 + 词典，1 秒内
-vec = idx.encode_image("oxbuild_images/all_souls_000013.jpg",
-                       roi=(136.5, 34.1, 648.5, 955.7))
-hits = idx.search(vec, topk=100, exclude=["all_souls_000013"])   # [(image_id, cosine), ...]
-```
-
-也可以直接给查询 id（内部会按 `gt.json` 裁 ROI）：
-
-```python
-vec  = idx.encode_query_id("all_souls_1")
-hits = idx.search(vec, topk=100, exclude=[gt["all_souls_1"]["image_id"]],
-                  ignore=gt["all_souls_1"]["junk"])
-```
-
-- `idx.score(vec)` 返回与**全库**的余弦相似度数组（`[N_db]`），自己做倒排加速时用这个。
-- `search` 用 `np.argpartition`，5063 张全比对约 1 ms，直接暴力扫就够快。
-- `search` **不会自动排除查询图自身**：不传 `exclude` 时，如果查询图在库里，它会以相似度
-  1.0 排在第一位。协议要求剔除，所以算 mAP 时必须传 `exclude=[查询图 id]`。
-
-### 4.2 拿关键点做 RANSAC
-
-```python
-import bow, dataset
-
-gt = dataset.load_json(dataset.config.GT_JSON)
-
-# 查询侧：必须按 ROI 现提，且不能缩图
-q = bow.extract_from_path(dataset.ImageIndex.load().abs_path(gt["all_souls_1"]["image_id"]),
-                          roi=gt["all_souls_1"]["roi"], max_side=None)
-q_kp, q_desc = q["kp"][:, :2], q["desc"]        # [Nq,2] float32
-
-# 库图侧：直接读存档
-kp, desc, _ = bow.load_features(bow.feature_path("all_souls_000002"))
-c_kp = kp[:, :2]                                 # [Nc,2]，整图坐标
-```
-
-**坐标必须对齐**：查询侧是 ROI 裁剪后的坐标，库图侧是整图坐标，配准前要给库图或查询加偏移：
-
-```python
-x1, y1 = gt["all_souls_1"]["roi"][:2]
-c_kp = c_kp + np.array([x1, y1], dtype=np.float32)   # 换到同一个参考系
-```
-
-这一步漏了，RANSAC 会一个内点都找不到，症状是"重排后 mAP 反而下降"。
-
-匹配建议：`cv2.BFMatcher(cv2.NORM_L2)` + `knnMatch(k=2)` + ratio test 0.75，
-描述子用 `bow.root_sift(desc)` 与查询侧保持一致（查询侧提取时若传 `ROOT_SIFT` 语义，
-用 `bow.counts_from_descriptors` 同一套归一化即可）。
-
-### 4.3 评估
-
-```python
-import dataset, evaluate
-
-gt = dataset.load_json(dataset.config.GT_JSON)
-rec = gt["all_souls_1"]
-ap, hits = evaluate.average_precision(ranked_ids, rec["positives"])   # 已剔除 junk 的排序列表
-p10 = evaluate.precision_at(ranked_ids, rec["positives"], 10)
-r10 = evaluate.recall_at(ranked_ids, rec["positives"], 10)
-```
-
-排序前要剔除查询图自身与 `rec["junk"]`（`evaluate.rank_scores` 已封装）。
-
-粗排基线（K=1024）：**mAP 0.2145 / P@10 0.3782 / R@10 0.1282**，重排后应该高于这个数。
-
-### 4.4 建议的模块签名
-
-```python
-def rerank(query_id: str, candidates: list[str], topk: int = 20) -> list[tuple[str, float]]:
-    """对粗排候选做几何校验，返回重排后的 [(image_id, 新分数), ...]。"""
-```
-
-这样可以直接接 `candidates = [iid for iid, _ in hits]`。
-
----
-
-## 5. 给成员 C：界面接口
-
-```python
-import bow, dataset
-
-idx = bow.BowIndex(k=1024, power=0.5).load()       # 启动时加载一次
-img_index = dataset.ImageIndex.load()              # image_id -> 绝对路径
-
-hits = idx.search_image(user_path, topk=20)        # 用户拖进来的图
-for image_id, score in hits:
-    path = img_index.abs_path(image_id)            # 用来显示缩略图
-```
-
-- 用户在界面上框选 ROI 时，把 `roi=(x1, y1, x2, y2)`（**左上原点**）传给 `search_image`。
-- 如果用户拖进来的图**本身就是库里的图**，它会以相似度 1.0 排第一；界面上要么过滤掉，
-  要么在标题上标注"该图就在库中"。
-- 只依赖 `bow.py` / `dataset.py` / `config.py`，**不需要** `plots.py`、matplotlib。
-- 冷启动：加载 + 建索引约 1 秒（`matrix` 21 MB）；单张查询编码约 0.1 秒。
-- 想显示"检索到第几张"，`score` 就是余弦相似度，可直接当相关度百分比。
-
----
-
-## 6. 数据怎么给队友
-
-**不要传 `data/`**（3.5 GB 特征 + 0.6 GB BoW），对方跑 `TASKS=["index","extract"]` 三分十秒就有一份
-一模一样的；传 5 个 py + 本文档 = 80 KB，微信直接发。
-
-对方需要原始数据 `oxbuild_images/`（1.89 GB）和 `gt_files_170407/`（0.1 MB）。
-
----
-
-## 7. 常见坑
-
-1. **中文路径**：`cv2.imread` 遇到含中文的路径会静默返回 `None`（不报错）。
-   本项目的 `dataset.imread` 已做回退（`np.fromfile` + `cv2.imdecode`），别绕过它直接调 `cv2.imread`。
-2. **`max_side`**：库图提取时 `MAX_SIDE=None`（原图）。查询也必须用原图分辨率，
-   否则关键点尺度对不上、检索分数异常低。
-3. **rootSIFT 只能开一次**：编码路径由 `counts_from_descriptors` 统一施加；
-   `load_features` 默认 `root_sift_flag=False` 就是为此，别再叠一次开方（会让库端和查询端差一个开方）。
-4. **junk 与自身**：Oxford5k 协议要求排序时剔除查询图自身和 `junk`，否则 mAP 会算错。
-5. **多进程**：worker 里已 `cv2.setNumThreads(1)`，避免 16 进程 × OpenCV 内部线程把机器压死。
-6. **词典 K 与 BoW 文件要配套**：`BowIndex(k=4096)` 需要 `sift_k4096_p0.5.npz` 和 `sift_k4096.npz`，
-   否则 `load()` 会报文件不存在。
-
----
-
-## 8. 复现数字
-
-主方案（SIFT 1500 点 / K=1024 / rootSIFT / α=0.5 / ROI 查询）：
-
-|    mAP |    P@5 |   P@10 |   R@10 | 中位首个正样本排名 |
-| -----: | -----: | -----: | -----: | -----------------: |
-| 0.2145 | 0.4473 | 0.3782 | 0.1282 |                1.0 |
-
-消融：
-
-| 配置              |    mAP |
-| ----------------- | -----: |
-| K=256             | 0.0755 |
-| K=1024（主方案）  | 0.2145 |
-| K=4096            | 0.2961 |
-| K=8192            | 0.3054 |
-| 不用 rootSIFT     | 0.2206 |
-| α=1（tf 不取幂） | 0.1813 |
-| 整图查询          | 0.2742 |
-| K=4096 + 整图查询 | 0.3219 |
-
----
-
-## 9. 环境
-
-`numpy>=1.24`、`opencv-python>=4.8`；出图另需 `matplotlib>=3.7`。
-刻意不依赖 scikit-learn / scipy / tqdm——k-means 与评估指标全用 numpy 手写（142 行）。
+**索引与词表不匹配**：加载时抛 `DataMismatchError`，跑 `build_index` 重建。
