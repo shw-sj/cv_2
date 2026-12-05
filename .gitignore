@@ -2,6 +2,8 @@
 data/
 artifacts/*
 !artifacts/vocab.npz
+!artifacts/index/
+!artifacts/index/**
 artifacts/tmp/
 artifacts/eval/
 

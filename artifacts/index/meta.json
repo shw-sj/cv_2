@@ -1,0 +1,17 @@
+{
+  "format_version": 3,
+  "vocab_sha1": "8b522a1af6d33445",
+  "feature_fmt": 1,
+  "n_images": 5063,
+  "n_words": 4096,
+  "n_postings": 4874062,
+  "built_at": "2026-12-05T12:02:41",
+  "params": {
+    "k": 10,
+    "depth": 2,
+    "tf_scheme": "sqrt",
+    "idf_scheme": "log",
+    "stopword_ratio": 0.0
+  },
+  "data_source": "real"
+}

@@ -11,6 +11,7 @@
 - `core/`、`scripts/`、`tools/`、`config.py`、`README.md`、`INTERFACE.md`
 - `b_code/`（B 的代码与文档）
 - `artifacts/vocab.npz`（K=4096 词表，1.8 MB）
+- `artifacts/index/`（37 MB，7 个文件；预构建索引）
 
 GitHub 上没有、需要本地补的：
 
@@ -18,7 +19,6 @@ GitHub 上没有、需要本地补的：
 |---|---:|---|---|
 | `data/oxford5k/`（images + gt） | 1.85 GB | 显示结果；重建 db/query | A 发 `oxford5k.zip`，解压到 `data/` |
 | `data/features/`（5063 个 npz） | 1.8 GB | 真实检索、RANSAC 重排 | A 发 `features.zip`，解压到 `data/` |
-| `artifacts/index/`（7 个文件） | 37 MB | 真实检索 | A 发 `index/`，或 `python -m scripts.build_index` |
 | `data/relevance.json` | 0.3 MB | 官方 55 查询 demo / 评测 | A 发，或 `make_oxford_split` |
 | `data/db` + `data/query` | 1.85 GB | 静态显示（可选） | `python -m scripts.make_oxford_split`；也可以直接挂 `data/oxford5k/images` |
 | `b_code/data` | 3.5 GB | 只有重训词表 / 重跑 B 评估才要 | C 不需要 |
@@ -30,10 +30,11 @@ GitHub 上没有、需要本地补的：
 
 ```
 features.zip      → data/features/
-oxford5k.zip      → data/oxford5k/
-index/            → artifacts/index/       （或自己 build）
 relevance.json    → data/relevance.json    （可选，官方查询 demo 用）
 ```
+
+`artifacts/index/`、`artifacts/vocab.npz` 已在仓库；原图三个人都有，
+C 把 5063 张 jpg 放到 `data/oxford5k/images/` 即可，不用再传 `oxford5k.zip`。
 
 只做界面联调的话，什么都不用要：`Retriever.from_dir()` 找不到 index/vocab
 会自动回退 mock，但结果是假数据。
@@ -49,31 +50,18 @@ cd cv_2
 
 ### 2.2 放数据
 
-假设 `features.zip`、`oxford5k.zip` 放在项目根目录；zip 里自带
-`features/`、`oxford5k/` 顶层目录，所以解压到 `data`：
+假设 `features.zip` 放在项目根目录；zip 里自带 `features/` 顶层目录，
+解压到 `data`：
 
 ```powershell
-Expand-Archive .\features.zip  -DestinationPath data
-Expand-Archive .\oxford5k.zip  -DestinationPath data
+Expand-Archive .\features.zip -DestinationPath data
 ```
 
-得到：
+原图三个人都有：把 5063 张 jpg 放到 `data/oxford5k/images/` 即可；
+GT 只有跑 `make_oxford_split` / 评测才需要（220 个 txt，8 KB）。
 
-```
-data/features/          5063 个 npz
-data/oxford5k/images/   5063 张 jpg
-data/oxford5k/gt/       220 个 txt
-```
-
-如果 A 直接给了 `index/`：
-
-```
-artifacts/index/
-  meta.json  word_ptr.npy  posting_img.npy  posting_w.npy
-  doc_norm.npy  idf.npy  img_ids.json
-```
-
-没有 index 就自己建（约 4 分钟）：
+`artifacts/index/` 已在仓库（7 个文件，37 MB），不用再放。只有你改了
+`data/features` 或 `artifacts/vocab.npz` 时，才需要重建（约 4 分钟）：
 
 ```bash
 python -m scripts.build_index
@@ -106,7 +94,7 @@ python -c "from core.pipeline import Retriever; r=Retriever.from_dir(); print(r.
 
 期望：`data_source: real`、`images: 5063`、`words: 4096`。
 
-- 显示 `mock`：`artifacts/index` 或 `artifacts/vocab.npz` 不在。
+- 显示 `mock`：`artifacts/index` 或 `artifacts/vocab.npz` 被误删（正常 clone 不会）。
 - 抛 `DataMismatchError`：`data/features` 少于 5063，或没解压到 `data/features`。
 
 再跑一张真实查询：
@@ -207,7 +195,7 @@ def image(name):
 ## 4. 常见问题
 
 **启动后 `data_source` 是 mock**：`artifacts/index` 或 `artifacts/vocab.npz`
-缺失。`vocab.npz` 在仓库里；index 要么找 A 要，要么跑 `build_index`。
+被误删。两者都在仓库里；正常 clone 不会出现。
 
 **抛 `DataMismatchError`**：`data/features` 的文件数少于索引的 5063 张。
 重新解压 `features.zip` 到 `data/`，或重建索引。

@@ -9,9 +9,9 @@ SIFT + 词袋 + 倒排索引 + RANSAC 空间重排的实例检索系统。给一
 
 > **仓库**：https://github.com/shw-sj/cv_2　**分支**：`A+B`
 >
-> 仓库只提交代码、文档与 `artifacts/vocab.npz`；`data/`（原图、特征、查询集）、
-> `artifacts/index/`、`b_code/data/` 都不入库，需在本地生成。clone 下来约 6 MB，
-> 完整数据约 5 GB。
+> 仓库提交代码、文档、`artifacts/vocab.npz` 与 `artifacts/index/`（37 MB）；
+> `data/`（原图、特征、查询集）和 `b_code/data/` 不入库，需在本地准备。
+> clone 下来约 43 MB，完整数据约 5 GB。
 
 ---
 
@@ -50,7 +50,8 @@ SIFT + 词袋 + 倒排索引 + RANSAC 空间重排的实例检索系统。给一
 │  └─ A部分_设计与实验.md
 │
 ├─ artifacts/
-│  └─ vocab.npz              K=4096 平铺词表（唯一入库的产物）
+│  ├─ vocab.npz              K=4096 平铺词表
+│  └─ index/                 倒排索引（37 MB，7 个文件）
 │
 └─ data/                     本地生成，不入库
    ├─ oxford5k/images/       5063 张原图
@@ -72,7 +73,7 @@ SIFT + 词袋 + 倒排索引 + RANSAC 空间重排的实例检索系统。给一
 查询图 ──ROI 裁剪──> SIFT ──> 召回 top-N ──> RANSAC 重排 ──> JSON ──> C 的界面
 ```
 
-索引不跨人传递：B 给“特征 + 词表”，索引由 A 构建，C 只调 `retrieve()`。
+索引由 A 构建；预构建的 `artifacts/index/` 随仓库提供，C 只调 `retrieve()`。
 
 ## 3. 从零跑通
 
@@ -130,14 +131,15 @@ python -m tools.adapt_b      # b_code/data → data/features + artifacts/vocab.n
 python -m scripts.build_index
 ```
 
-`adapt_b.py` 会把 B 的原始 SIFT 做 rootSIFT 后写入 `data/features/`；
-`build_index.py` 再用 `data/features` + `artifacts/vocab.npz` 建倒排索引。
+`adapt_b.py` 会把 B 的原始 SIFT 做 rootSIFT 后写入 `data/features/`。
+`artifacts/index/` 已随仓库提供；只有你改了 features 或 vocab 时，才需要
+`build_index.py` 重新构建。
 
 ## 4. 常用命令
 
 | 目的 | 命令 | 耗时 |
 |---|---|---|
-| 建索引 | `python -m scripts.build_index` | 约 4 分钟 |
+| 重建索引（一般不用） | `python -m scripts.build_index` | 约 4 分钟 |
 | 评测（基线） | `python -m scripts.evaluate --no-rerank --recall 6000 --topk 6000` | 约 1 分钟 |
 | 评测（重排） | `python -m scripts.evaluate --recall 6000 --topk 6000` | 约 6 分钟 |
 | 单张查询 | 见下 | 约 1 秒 |
@@ -161,7 +163,7 @@ out = r.retrieve("query.jpg", topk=20)
 
 | 层级 | 命令 | 通过标准 |
 |---|---|---|
-| 1 建索引 | `python -m scripts.build_index` | 5063 张图，索引约 37 MB |
+| 1 索引 | 仓库已带 `artifacts/index/`；重建才跑 `build_index` | 5063 张图，约 37 MB |
 | 2 基线 | `python -m scripts.evaluate --no-rerank --recall 6000 --topk 6000` | 55 查询，mAP 0.2892 ±0.005 |
 | 3 重排 | `python -m scripts.evaluate --recall 6000 --topk 6000` | mAP 0.3204 ±0.005，比基线高 |
 | 4 定性 | 自己拿一张图调 `retrieve()` | 同目标排前面，inliers > 0，分数降序 |
@@ -178,12 +180,13 @@ out = r.retrieve("query.jpg", topk=20)
 | `data/db`、`data/query` | 1.85 GB | ❌ 可由 `make_oxford_split` 重建 |
 | `b_code/data` | 3.5 GB | ❌ 本地生成，运行时不读；重训词表时才用 |
 | `artifacts/vocab.npz` | 1.8 MB | ✅ 入库（K=4096 词表） |
-| `artifacts/index` | 37 MB | ❌ 本地生成，可由 `build_index` 重建 |
+| `artifacts/index` | 37 MB | ✅ 入库（预构建索引） |
 
 ## 7. 常见问题
 
-**clone 后没有 `data/`**：仓库不含图片和特征。按第 3 节放 Oxford5k 原图与 GT，
-再跑 `make_oxford_split` → B 的特征 / 词表 → `adapt_b` → `build_index`。
+**clone 后没有 `data/`**：仓库不含图片和特征（`artifacts/index/` 已带）。
+按第 3 节放 Oxford5k 原图与 GT，再跑 `make_oxford_split` →
+B 的特征 / 词表 → `adapt_b`；index 已有，改了 features 才重建。
 
 **用错解释器**：换成没装 OpenCV 的 Python，查询特征会退回内置迷你 SIFT，
 与 B 的词表不匹配，结果全乱。确认 `Retriever.from_dir().info()` 里
