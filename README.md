@@ -77,21 +77,6 @@ if (Test-Path data\oxford5k\gt\gt_files_170407) {
 
 `artifacts/` 已随项目提供，所以数据齐全时可以直接跳过下面所有训练步骤；要重新提特征或换词表，才需要走「从零复现」那一节。
 
-## 快速开始
-
-在 VS Code 中打开项目根目录的 [main.py](main.py)，点击右上角的 **运行 Python 文件**；也可以在项目根目录执行：
-
-```powershell
-python main.py
-```
-
-启动后先确认用的是真实数据而不是演示数据：
-
-```powershell
-python -c "from core.pipeline import Retriever; print(Retriever.from_dir(auto_mock=False).info())"
-```
-
-应输出 `data_source='real'`、5063 张图片、4096 个视觉词。如果抛 `MissingArtifactError`，说明 `artifacts/` 或 `data/features/` 不完整，按下一节重建。
 
 ## 从零复现（数据就位后约 25 分钟）
 
@@ -149,6 +134,22 @@ python -m scripts.evaluate --gt data/oxford5k/gt --limit 2
 ```
 
 `--gt` 直接读官方标注目录，`--images` 默认就是 `data/oxford5k/images`。省略 `--gt` 时脚本改读 `data/relevance.json` 并在 `data/query/` 下找查询图，这份文件要先跑 `python -m scripts.make_oxford_split` 生成；两种入口得到的指标是一样的。
+
+## 快速开始
+
+在 VS Code 中打开项目根目录的 [main.py](main.py)，点击右上角的 **运行 Python 文件**；也可以在项目根目录执行：
+
+```powershell
+python main.py
+```
+
+启动后先确认用的是真实数据而不是演示数据：
+
+```powershell
+python -c "from core.pipeline import Retriever; print(Retriever.from_dir(auto_mock=False).info())"
+```
+
+应输出 `data_source='real'`、5063 张图片、4096 个视觉词。
 
 ## 评测口径
 
