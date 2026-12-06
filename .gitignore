@@ -24,7 +24,7 @@ __pycache__/
 # 本地临时目录
 .tmp/
 .dsh-acl-recovery/
-
+.vscode
 # 系统文件
 Thumbs.db
 .DS_Store
