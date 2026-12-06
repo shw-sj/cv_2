@@ -1,14 +1,11 @@
-# -*- coding: utf-8 -*-
-"""特征提取（B 的模块，A 已铺好接口与可运行的兜底实现）。"""
-
-
+"""特征提取：优先 cv2 SIFT，没有 OpenCV 时走内置兜底。"""
 from __future__ import annotations
 
 import numpy as np
 
 from core.utils import BadImageError, imread_rgb, l2_normalize, resize_long_side, to_gray_float
 
-MAX_SIDE = 720          # 长边超过这个就缩放，控制单图耗时（仅兜底实现用）
+MAX_SIDE = 720          
 PYRAMID = (1.0, 0.7, 0.5)
 MAX_KP_PER_LEVEL = 220
 MAX_KP_TOTAL = 600
@@ -17,7 +14,7 @@ _HAS_CV2: bool | None = None
 
 
 def root_sift(desc: np.ndarray, eps: float = 1e-7) -> np.ndarray:
-    """rootSIFT：L1 归一化 → 开方 → L2 归一化。与 B 的编码保持一致。"""
+    """与 B 的编码一致：L1 → sqrt → L2。"""
     if len(desc) == 0:
         return desc.astype(np.float32)
     d = np.abs(desc).astype(np.float32)
@@ -26,7 +23,7 @@ def root_sift(desc: np.ndarray, eps: float = 1e-7) -> np.ndarray:
 
 
 def _cv2():
-    """惰性导入 OpenCV；没有就返回 None（不抛异常）。"""
+    """没装 OpenCV 时返回 None，不抛异常。"""
     global _HAS_CV2
     if _HAS_CV2 is None:
         try:
@@ -44,24 +41,14 @@ def has_opencv() -> bool:
     return _cv2() is not None
 
 
-# ================================================================ 公开接口
+# 公开接口
 def extract(img_path, method: str = "auto"):
-    """提取特征。
-
-    Args:
-        img_path: 图片路径（支持中文）。
-        method: "auto" 有 cv2 用 SIFT，否则兜底；"sift" 强制 cv2；"fallback" 强制内置。
-
-    Returns:
-        kp: float32[N,4]，列 = (x, y, scale, angle_deg)
-        desc: float32[N,128]，已 L2 归一化
-    """
     rgb = imread_rgb(img_path)
     return extract_from_array(rgb, method=method)
 
 
 def extract_from_array(rgb: np.ndarray, method: str = "auto"):
-    """从 RGB uint8 数组提取，便于脚本批量处理时复用解码结果。"""
+    """直接吃 RGB 数组，省掉重复解码。"""
     if method == "auto":
         method = "sift" if has_opencv() else "fallback"
     if method == "sift" and has_opencv():
@@ -78,7 +65,7 @@ def load_features(path):
         return f["kp"].astype(np.float32), f["desc"].astype(np.float32)
 
 
-# ================================================================ OpenCV SIFT
+# OpenCV SIFT
 def _extract_with_cv2(rgb: np.ndarray):
     from config import CFG
 
@@ -99,7 +86,7 @@ def _extract_with_cv2(rgb: np.ndarray):
     return kp, desc
 
 
-# ================================================================ 兜底：迷你 SIFT
+# 兜底：迷你 SIFT
 def _extract_fallback(rgb: np.ndarray):
     work = resize_long_side(rgb, MAX_SIDE)
     base_w = work.shape[1]
@@ -126,8 +113,7 @@ def _extract_fallback(rgb: np.ndarray):
     kp = np.vstack(all_kp)
     desc = np.vstack(all_desc)
 
-    # 统一映射回"工作分辨率"坐标；调用方若需要原图坐标，按比例换算（本项目中
-    # 特征只用于匹配，坐标在同一坐标系内自洽即可，故保留工作分辨率坐标）。
+    # 坐标留在工作分辨率；只用于匹配，同一坐标系内自洽即可
     if len(kp) > MAX_KP_TOTAL:
         order = np.argsort(-kp[:, 2])[:MAX_KP_TOTAL]   # 尺度大的（更稳定）优先
         kp, desc = kp[order], desc[order]
@@ -179,7 +165,6 @@ def _detect_harris(level: np.ndarray, factor: float, max_n: int) -> np.ndarray:
     resp[:, :border] = 0
     resp[:, -border:] = 0
 
-    # 非极大抑制（3x3）
     m = resp.copy()
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
@@ -267,7 +252,7 @@ def _bilinear(img: np.ndarray, xs: np.ndarray, ys: np.ndarray):
 
 
 def _describe(level: np.ndarray, kps: np.ndarray) -> np.ndarray:
-    """SIFT 风格描述子：4x4 子区 × 8 方向 = 128 维，按主方向旋转、按尺度定窗。"""
+    """4x4 子区 × 8 方向 = 128 维，按主方向旋转、按尺度定窗。"""
     gy, gx = np.gradient(level)
     mag = np.hypot(gx, gy)
     n = len(kps)
@@ -276,13 +261,13 @@ def _describe(level: np.ndarray, kps: np.ndarray) -> np.ndarray:
         return desc
 
     sub, per = 4, 4                     # 4x4 子区，每子区 4x4 采样点
-    samples = sub * per                 # 16x16 = 256 个采样点
+    samples = sub * per
     # 采样点覆盖 [-R, R] 的窗口，R 随尺度变化
     for i in range(n):
         x, y, f, theta = kps[i]
         R = 14.0 * f
         t = np.linspace(-R + R / (2 * per), R - R / (2 * per), samples, dtype=np.float32)
-        gx_off, gy_off = np.meshgrid(t, t)       # [16,16]
+        gx_off, gy_off = np.meshgrid(t, t)
         cos, sin = np.cos(np.radians(theta)), np.sin(np.radians(theta))
         # 反向旋转采样坐标，使描述子对旋转不变
         xr = (gx_off * cos + gy_off * sin) + x
@@ -294,7 +279,7 @@ def _describe(level: np.ndarray, kps: np.ndarray) -> np.ndarray:
         m = np.where(valid, m, 0.0)
 
         bin_idx = np.minimum((angle / (2 * np.pi) * 8).astype(np.int32), 7)
-        # 子区索引：网格第 i 行属于第 i//4 个子区，列同理
+        # 网格行/列各属于哪个子区
         cell = np.arange(samples) // per          # 0..3
         sub_r = np.repeat(cell, samples).reshape(samples, samples)
         sub_c = np.tile(cell, samples).reshape(samples, samples)
@@ -307,18 +292,3 @@ def _describe(level: np.ndarray, kps: np.ndarray) -> np.ndarray:
     desc = np.minimum(desc, 0.2)
     desc = l2_normalize(desc)
     return desc.astype(np.float32)
-
-
-# ================================================================ 自检
-if __name__ == "__main__":
-    import sys
-    from core.utils import timer
-
-    if len(sys.argv) < 2:
-        print("用法: python -m core.features <图片路径>")
-        sys.exit(0)
-    t = {}
-    with timer(t):
-        kp, desc = extract(sys.argv[1])
-    print(f"method={'sift(cv2)' if has_opencv() else 'fallback'}  "
-          f"kp={kp.shape} desc={desc.shape}  {t['ms']:.0f} ms")

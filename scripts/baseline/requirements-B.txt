@@ -1,3 +1,2 @@
-# 词袋基线和可选绘图的依赖。
+# 词袋基线复用根目录的依赖。
 -r ../../requirements.txt
-matplotlib>=3.7

@@ -16,19 +16,6 @@ else:
     import config
     import dataset
 
-
-def _plots():
-    """绘图模块是可选的：没提交 plots.py 时返回 None。"""
-    try:
-        if __package__:
-            from . import plots
-        else:
-            import plots
-    except ImportError:
-        return None
-    return plots
-
-
 # 指标
 @dataclass
 class QueryResult:
@@ -157,8 +144,8 @@ def encode_queries(k=config.VOCAB_SIZE_DEFAULT, power=config.BOW_POWER,
 
 def evaluate_bow(k=config.VOCAB_SIZE_DEFAULT, power=config.BOW_POWER,
                  query_mode=config.QUERY_MODE_DEFAULT, root_sift_flag=config.ROOT_SIFT,
-                 tag=None, make_figures=True, verbose=True):
-    """评估一个配置，落盘 results/<tag>_{per_query.csv,summary.json,pr_curves.json,pr.png}。"""
+                 tag=None, verbose=True):
+    """评估一个配置，落盘 results/<tag>_{per_query.csv,summary.json,pr_curves.json}。"""
     tag = tag or f"sift_k{k}_{query_mode}"
     with np.load(str(config.bow_path(k, power, root_sift_flag)), allow_pickle=False) as z:
         matrix = np.ascontiguousarray(z["matrix"], dtype=np.float32)
@@ -182,14 +169,6 @@ def evaluate_bow(k=config.VOCAB_SIZE_DEFAULT, power=config.BOW_POWER,
     dataset.save_json(summary, config.RESULTS_DIR / f"{tag}_summary.json")
     dataset.save_json({q: {"recall": r, "precision": p} for q, (r, p) in curves.items()},
                       config.RESULTS_DIR / f"{tag}_pr_curves.json")
-    mod = _plots() if make_figures else None
-    if mod is None:
-        pass
-    else:
-        try:
-            mod.plot_pr_curves(curves, summary, config.RESULTS_DIR / f"{tag}_pr.png")
-        except Exception as exc:   # 画图失败不影响指标
-            print(f"[eval] 画图失败: {exc}", flush=True)
     if verbose:
         print(f"[eval] {tag}: mAP={summary['mAP']:.4f} P@10={summary['P@10']:.4f} "
               f"R@10={summary['R@10']:.4f}", flush=True)

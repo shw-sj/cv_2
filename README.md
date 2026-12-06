@@ -16,6 +16,14 @@ python -m pip install -r requirements.txt
 
 当前工作区的图片、标注和检索特征都在 `data/` 中。该目录由 Git 忽略，复制项目到另一台电脑时请一并带上。
 
+## 复现 B 的词袋基线
+
+```powershell
+python -m scripts.baseline.run
+```
+
+`run.py` 顶部的 `TASKS`、`K_LIST`、`OVERWRITE` 控制跑哪些步骤、训练哪几档词典、要不要重算已有产物。产物写入 `data/baseline/`，不进仓库；完整跑一遍约 30 分钟，其中特征约占 4.17 GB。
+
 ## 文档
 
 | 文档 | 内容 |
@@ -38,3 +46,10 @@ python -m pip install -r requirements.txt
 | `docs/` | 项目文档与实验插图 |
 
 运行桌面界面需要 `ui/`、`core/`、配套的 `artifacts/` 和检索数据。只有重建索引或复现实验时才需要 `scripts/` 和基线产物。Python 的 `__pycache__/` 和空的 `.tmp/` 可以清理。
+
+## 已知限制
+
+- 全流程在 CPU 上跑，几何重排对前 20 个候选逐个做 RANSAC，是单次查询耗时的主要来源
+- 词典规模只扫了 256 / 1024 / 4096 / 8192 四档。4096 到 8192 只涨 0.009 mAP 却多花一倍训练时间，所以停在这里，没有继续往上
+- 停用词阈值 0.02 是试出来的，没做网格搜索
+- `config.py` 里对根目录 `features/` 的兼容是历史遗留，新数据不必走这条路

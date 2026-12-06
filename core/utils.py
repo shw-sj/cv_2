@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-# ---------------------------------------------------------------- 异常
+# 异常
 class RetrievalError(RuntimeError):
     """所有业务异常的基类。C 的界面按类型给提示，不要抛裸 Exception。"""
 
@@ -37,7 +37,7 @@ class EmptyIndexError(RetrievalError):
     """图库为空。"""
 
 
-# ---------------------------------------------------------------- 日志
+# 日志
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s | %(message)s"
 
 
@@ -52,7 +52,7 @@ def get_logger(name: str, level: str | None = None) -> logging.Logger:
     return logger
 
 
-# ---------------------------------------------------------------- 读图
+# 读图
 def imread_rgb(path: str | Path) -> np.ndarray:
     """读图返回 RGB uint8 [H,W,3]。
 
@@ -116,7 +116,7 @@ def resize_long_side(rgb: np.ndarray, long_side: int) -> np.ndarray:
     return np.asarray(im, dtype=np.uint8)
 
 
-# ---------------------------------------------------------------- 计时
+# 计时
 @contextmanager
 def timer(bucket: dict | None = None, key: str = "ms"):
     t0 = time.perf_counter()
@@ -132,7 +132,7 @@ def now_stamp() -> str:
     return time.strftime("%Y%m%d-%H%M%S")
 
 
-# ---------------------------------------------------------------- 哈希
+# 哈希
 def sha1_of_array(arr: np.ndarray) -> str:
     """对数组做稳定哈希：形状 + dtype + 内容。用于索引/词表一致性校验。"""
     h = hashlib.sha1()
@@ -150,7 +150,7 @@ def sha1_of_file(path: str | Path) -> str:
     return h.hexdigest()[:16]
 
 
-# ---------------------------------------------------------------- JSON
+# JSON
 def save_json(path: str | Path, obj: Any, indent: int = 2) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,7 +163,7 @@ def load_json(path: str | Path) -> Any:
         return json.load(f)
 
 
-# ---------------------------------------------------------------- 小工具
+# 小工具
 def l2_normalize(x: np.ndarray, axis: int = -1, eps: float = 1e-12) -> np.ndarray:
     norm = np.linalg.norm(x, axis=axis, keepdims=True)
     return x / np.maximum(norm, eps)

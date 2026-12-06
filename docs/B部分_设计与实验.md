@@ -10,10 +10,10 @@
 | 特征提取 | `bow.py`、`run.py`（extract） | `features/sift/*.npz` |
 | 词典训练 | `bow.py`、`run.py`（vocab） | `vocab/sift_k*.npz` |
 | BoW 编码 | `bow.py`、`run.py`（encode） | `bow/sift_k*_p0.5.npz` |
-| 评估与消融 | `evaluate.py`、`run.py`（eval、experiments） | `results/*.csv/json/png` |
-| 文档插图 | `plots.py`（可选，只画图） | `results/*.png`（本文引用 `docs/img/`） |
+| 评估与消融 | `evaluate.py`、`run.py`（eval、experiments） | `results/*.csv/json` |
+| 文档插图 | 绘图脚本未随代码提交 | `docs/img/`（6 张静态图） |
 
-项目根目录下执行 `python -m scripts.baseline.run`。文件顶部的 `TASKS` 决定执行步骤，已有的特征、词表和编码产物可以续用。可选的 `plots.py` 生成图表到 `data/baseline/results/`，本文引用的 6 张图位于 `docs/img/`。本文数字来自一次完整运行，随机种子为 2024。
+项目根目录下执行 `python -m scripts.baseline.run`。文件顶部的 `TASKS` 决定执行步骤，已有的特征、词表和编码产物可以续用。本文引用的 6 张图由当时单独使用的绘图脚本生成，该脚本未随代码提交，图已固定在 `docs/img/`。本文数字来自一次完整运行，随机种子为 2024。
 
 ## 2 数据构建
 
@@ -48,7 +48,7 @@ Oxford5k 共 5063 张建筑照片，其中 55 张是查询图，另有 55 组标
 
 ![SIFT 关键点](img/fig_kp_sift.png)
 
-图中圆的半径是该关键点的尺度，射线是主方向：低纹理或逆光图的点数明显偏少，说明 SIFT 的响应确实跟着图像内容走。关键点数量分布见 `results/fig_kp_hist_sift.png`。
+图中圆的半径是该关键点的尺度，射线是主方向：低纹理或逆光图的点数明显偏少，说明 SIFT 的响应确实跟着图像内容走。
 
 ## 4 视觉词典训练
 
@@ -143,7 +143,7 @@ print(index.search_image("query.jpg", topk=10, roi=(136, 34, 648, 955)))
 
 `search(vec, exclude=[查询图 id], ignore=junk 列表)` 会先把这两类候选的分数置为 $-\infty$ 再排序，返回 `[(image_id, 余弦相似度)]`。特征 npz 中的 `kp[:, :2]` 是**原图像素坐标**，A 做 RANSAC 重排时可直接使用；若查询按 ROI 提取，坐标需加上 $(x_1,y_1)$ 偏移。
 
-4.17 GB 特征与 0.6 GB 词袋向量不进提交包，A、C 克隆代码后把 `TASKS` 里的 `extract`、`vocab`、`encode` 打开、点一次运行即可复现：只训主方案 K=1024 约 6 分钟，连四档词典与全部消融矩阵一起复现约 30 分钟。`plots.py` 是纯出图模块，`run.py` 里用 `try: import plots` 保护，缺失时打印一行提示后跳过绘图，评估指标、CSV 与 JSON 全部照常产出。
+4.17 GB 特征与 0.6 GB 词袋向量不进提交包，A、C 克隆代码后把 `TASKS` 里的 `extract`、`vocab`、`encode` 打开、点一次运行即可复现：只训主方案 K=1024 约 6 分钟，连四档词典与全部消融矩阵一起复现约 30 分钟。
 
 读图统一走 `dataset.imread`：正常路径直接用 `cv2.imread`，若工程被挪到含中文的目录，`cv2.imread` 会静默返回 `None`，helper 会自动退回 `np.fromfile + imdecode`，不会让下游悄悄拿到空图。
 

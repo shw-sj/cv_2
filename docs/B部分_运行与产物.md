@@ -21,7 +21,7 @@ python -m scripts.baseline.run
 | `encode` | 生成词袋矩阵 | `bow/` |
 | `eval` / `experiments` | 基线与消融的查询级及汇总指标 | `results/` |
 
-如果只需要给 A 生成 K=4096 的词表和 SIFT 特征，使用 [运行指南中的重建命令](C操作指南.md#生成特征和重建索引)。可选的 `plots.py` 在存在且安装 Matplotlib 时生成图表。报告引用的静态插图保存在 `docs/img/`。
+如果只需要给 A 生成 K=4096 的词表和 SIFT 特征，使用 [运行指南中的重建命令](C操作指南.md#生成特征和重建索引)。报告引用的静态插图保存在 `docs/img/`。
 
 ## 产物格式
 

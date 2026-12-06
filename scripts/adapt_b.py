@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 B 的产物适配成 A 的索引输入。"""
+"""适应 B 的特征和词表到本项目的格式。"""
 from __future__ import annotations
 
 import argparse

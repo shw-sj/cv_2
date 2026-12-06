@@ -22,7 +22,7 @@ class VerifyResult:
     ok: bool = False
 
 
-# ================================================================ 匹配
+# 匹配
 def _pairwise(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """欧氏距离矩阵，a:[n,128] b:[m,128] → [n,m]。"""
     if len(a) == 0 or len(b) == 0:
@@ -99,7 +99,7 @@ def match_descriptors(q_desc, d_desc, q_ids=None, d_ids=None,
     return matches, dists
 
 
-# ================================================================ 弱几何一致性
+# 弱几何一致性
 def wgc_filter(q_kp, d_kp, matches, scale_bins: int = 10, angle_bins: int = 10,
                min_support: int = 3) -> tuple[np.ndarray, int]:
     """按尺度比 + 角度差的二维直方图过滤离群匹配，返回 (保留的匹配, 峰值支持度)。"""
@@ -131,7 +131,7 @@ def wgc_filter(q_kp, d_kp, matches, scale_bins: int = 10, angle_bins: int = 10,
     return matches[keep], support
 
 
-# ================================================================ RANSAC
+# RANSAC
 def estimate_affine(p1: np.ndarray, p2: np.ndarray, thresh: float = 6.0,
                     iters: int = 200, seed: int = 0) -> tuple[int, np.ndarray, np.ndarray]:
     """RANSAC 估计 p1→p2 的仿射变换。
@@ -193,7 +193,7 @@ def _fit_affine(p1: np.ndarray, p2: np.ndarray) -> np.ndarray | None:
     return sol.T.astype(np.float32)      # [2,3]
 
 
-# ================================================================ 对外入口
+# 对外入口
 def verify_pair(q_kp, q_desc, q_ids, d_kp, d_desc, d_ids, cfg=CFG,
                 db_long_side: float = 720.0) -> VerifyResult:
     """单对（查询图, 库图）的几何验证。
@@ -235,20 +235,3 @@ def fusion_score(bow: float, inliers: int, max_bow: float, max_inliers: int,
     i = inliers / max_inliers if max_inliers > 0 else 0.0
     w = cfg.score_bow_weight
     return float(w * b + (1.0 - w) * i)
-
-
-# ================================================================ 自检
-if __name__ == "__main__":
-    rng = np.random.default_rng(0)
-    p = rng.uniform(0, 600, (120, 2)).astype(np.float32)
-    truth = np.array([[0.98, -0.17, 40.0], [0.17, 0.98, -25.0]], np.float32)
-    q = p @ truth[:, :2].T + truth[:, 2] + rng.normal(0, 1.5, (120, 2))
-    q[90:] = rng.uniform(0, 600, (30, 2))          # 30 个外点
-
-    inliers, H, mask = estimate_affine(p, q, thresh=6.0)
-    print("inliers:", inliers, "(期望约 90)")
-    print("H 误差:", float(np.abs(H - truth).max()), "(期望 < 0.05)")
-
-    empty = verify_pair(np.zeros((0, 4)), np.zeros((0, 128)), None,
-                        np.zeros((0, 4)), np.zeros((0, 128)), None)
-    print("空输入:", empty.inliers, empty.ok, "(期望 0 False)")

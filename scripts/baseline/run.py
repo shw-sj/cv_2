@@ -1,15 +1,10 @@
 #!/usr/bin/env python
-"""成员 B 的完整流水线：索引 -> 特征 -> 词典 -> BoW -> 评估 -> 消融。
+"""索引 -> 特征 -> 词典 -> BoW -> 评估 -> 消融"""
 
-在 IDE 里直接运行本文件即可，不需要命令行参数：跑哪些步骤、用多少进程，
-都在下面「运行配置」里改，已有的产物会自动跳过。
-"""
-import json
 import os
 import time
 
 import cv2
-import numpy as np
 
 if __package__:
     from . import bow, config, dataset, evaluate
@@ -18,14 +13,6 @@ else:
     import config
     import dataset
     import evaluate
-
-try:
-    if __package__:
-        from . import plots
-    else:
-        import plots
-except ImportError:
-    plots = None
 
 # 消融矩阵：name 是图表/文档里的显示名，tag 是产物文件名前缀
 EXPERIMENTS = [
@@ -51,7 +38,6 @@ METRICS = ["mAP", "P@5", "P@10", "P@20", "R@10"]
 # 运行配置
 TASKS = ["index", "extract", "vocab", "encode", "eval", "experiments"]
 WORKERS = 16                        # 多进程数
-FIGURES = True                      # 是否出图
 OVERWRITE = False                   # True = 重算已有产物
 LIMIT = None                        # 只跑前 N 张图（调试），None = 全部
 K_LIST = list(config.VOCAB_SIZES)   # 要训练的词典规模
@@ -64,7 +50,6 @@ VOCAB_TOL = config.VOCAB_KMEANS_TOL
 VOCAB_PER_IMAGE = config.VOCAB_SAMPLE_PER_IMAGE
 VOCAB_IMAGES = config.VOCAB_TRAIN_IMAGES
 VOCAB_SEED = config.VOCAB_SEED
-EXAMPLES = 4                        # 评估时可视化几个查询
 NFEATURES = None                    # 覆盖 SIFT 参数，None = 用 config.SIFT_PARAMS
 CONTRAST = None
 EDGE = None
@@ -84,15 +69,6 @@ def step_index():
 # extract
 def _extract_init():
     cv2.setNumThreads(1)
-
-
-def _kp_counts():
-    """逐图关键点数，只读 npz 里的 meta。"""
-    out = []
-    for f in sorted(config.feature_dir().glob("*.npz")):
-        with np.load(str(f), allow_pickle=False) as z:
-            out.append(int(json.loads(str(z["meta"])).get("n_kp", 0)))
-    return out
 
 
 def step_extract():
@@ -138,18 +114,6 @@ def step_extract():
     print(f"[extract] {summary['n_images']} 张，均值 {summary['n_kp_mean']:.0f} 个/图，"
           f"{elapsed:.1f}s，{summary['throughput_img_s']:.1f} 图/s", flush=True)
 
-    if FIGURES and plots and summary["n_images"]:
-        plots.plot_kp_hist(_kp_counts(), config.RESULTS_DIR / "fig_kp_hist_sift.png")
-        recs = []
-        for iid in ids[:: max(1, len(ids) // 6)][:6]:
-            path = bow.feature_path(iid)
-            if path.exists():
-                kp, _, _ = bow.load_features(path)
-                recs.append((iid, dataset.read_gray(index.abs_path(iid)), kp))
-        if recs:
-            plots.plot_keypoints(recs, config.RESULTS_DIR / "fig_kp_sift.png",
-                                    "SIFT 关键点（圆半径表示尺度，射线表示主方向）")
-
 
 # vocab
 def step_vocab():
@@ -177,11 +141,6 @@ def step_vocab():
         runs.append({"k": k, "root_sift": root_sift, "n_descriptors": meta["n_descriptors"],
                      "n_iter": meta["n_iter"], "final_inertia": meta["final_inertia"],
                      "time_s": meta["time_s"], "file_mb": meta["file_mb"]})
-        if FIGURES and plots:
-            tag = f"k{k}" + ("" if root_sift else "_raw")
-            plots.plot_inertia(res["inertia"],
-                               config.RESULTS_DIR / f"fig_vocab_inertia_sift_{tag}.png",
-                               f"K-均值收敛曲线（K={k}{'' if root_sift else '，原始 SIFT'}）")
 
     out = config.RESULTS_DIR / "vocab_sift_summary.json"
     old = dataset.load_json(out) if out.exists() else {}
@@ -210,43 +169,18 @@ def step_encode():
         print(f"[encode] k={k} α={power} rootSIFT={root_sift}：{meta['n_images']} 张，"
               f"每图唯一词 {meta['unique_words_per_image_mean']:.0f}/{k}，"
               f"死词 {meta['dead_words']}", flush=True)
-        if FIGURES and plots and (k, power, root_sift) == (K_MAIN, POWER, ROOT_SIFT):
-            plots.plot_word_usage(res["counts"].sum(axis=0),
-                                  config.RESULTS_DIR / f"fig_word_usage_sift_k{K_MAIN}.png", K_MAIN)
 
 
 # eval
-def _topk_lists(res, qids, topk=20):
-    """按余弦相似度排序的 (ranked, scores)，剔除查询图自身与 junk。"""
-    gt = dataset.load_json(config.GT_JSON)
-    ranked, scores = {}, {}
-    for qid in qids:
-        s = res["matrix"] @ res["query_vectors"][qid].astype(np.float32)
-        bad = {gt[qid]["image_id"], *gt[qid]["junk"]}
-        keep = [i for i in np.argsort(-s) if res["image_ids"][i] not in bad][:topk]
-        ranked[qid] = [res["image_ids"][i] for i in keep]
-        scores[qid] = [float(s[i]) for i in keep]
-    return ranked, scores
-
-
 def step_eval():
-    """单配置评估：指标表、PR 曲线、逐查询明细、可视化示例。"""
+    """单配置评估：指标表、逐查询明细和 markdown 报告。"""
     res = evaluate.evaluate_bow(K_MAIN, power=POWER, query_mode=QUERY_MODE,
-                                root_sift_flag=ROOT_SIFT, make_figures=FIGURES)
+                                root_sift_flag=ROOT_SIFT)
     s, results = res["summary"], res["results"]
 
     report = config.RESULTS_DIR / f"report_{s['tag']}.md"
     report.write_text(evaluate.markdown_report(s, results) + "\n", encoding="utf-8")
     print(f"[eval] 报告 -> {report}", flush=True)
-
-    if EXAMPLES and FIGURES and plots:
-        order = sorted(results, key=lambda r: r.ap)
-        qids = [r.query_id for r in order[:2] + order[-2:][::-1]]
-        ranked, scores = _topk_lists(res, qids)
-        plots.plot_retrieval_examples(
-            qids, dataset.load_json(config.GT_JSON), ranked, scores, dataset.ImageIndex.load(),
-            config.RESULTS_DIR / f"{s['tag']}_examples.png",
-            topk=EXAMPLES, aps={r.query_id: r.ap for r in results})
 
 
 # experiments
@@ -256,7 +190,7 @@ def _exp_available(e):
 
 
 def step_experiments():
-    """跑完整消融矩阵并汇总成表与图。"""
+    """跑完整消融矩阵，汇总成表。"""
     runs, missing, table = [], [], []
     for e in EXPERIMENTS:
         if not _exp_available(e):
@@ -266,8 +200,7 @@ def step_experiments():
         print(f"[exp] {e['name']}：K={e['k']} power={e['power']} "
               f"rootSIFT={e['root_sift']} query={e['query_mode']}", flush=True)
         r = evaluate.evaluate_bow(e["k"], power=e["power"], query_mode=e["query_mode"],
-                                  root_sift_flag=e["root_sift"], tag=e["tag"],
-                                  make_figures=False, verbose=False)
+                                  root_sift_flag=e["root_sift"], tag=e["tag"], verbose=False)
         s = dict(r["summary"])
         s["eval_tag"] = e["tag"]          # 产物文件名
         s["tag"] = e["name"]              # 图表与文档里的显示名
@@ -303,13 +236,6 @@ def step_experiments():
     (config.RESULTS_DIR / "experiments.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("[exp] 汇总 -> results/experiments.csv / .md / _full.json", flush=True)
 
-    if FIGURES and runs and plots:
-        try:
-            plots.plot_bar_comparison(runs, config.RESULTS_DIR / "fig_exp_compare.png",
-                                         labels=[s["tag"] for s in runs])
-        except Exception as exc:   # 图表失败不影响实验数据
-            print(f"[exp] 画图失败: {exc}", flush=True)
-
 
 STEPS = {"index": step_index, "extract": step_extract, "vocab": step_vocab,
          "encode": step_encode, "eval": step_eval, "experiments": step_experiments}
@@ -318,8 +244,6 @@ STEPS = {"index": step_index, "extract": step_extract, "vocab": step_vocab,
 def main():
     """按 TASKS 的顺序跑完，已有的产物自动跳过。"""
     config.ensure_dirs()
-    if FIGURES and plots is None:
-        print("[run] 未找到 plots.py，跳过全部绘图（指标不受影响）", flush=True)
     t_all = time.perf_counter()
     for name in TASKS:
         if name not in STEPS:

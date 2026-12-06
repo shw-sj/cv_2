@@ -74,7 +74,7 @@ class VocabTree:
         self.leaf_map = np.full(self.n_nodes, -1, np.int32)
         self.leaf_map[leaf] = np.arange(len(leaf), dtype=np.int32)
 
-    # ------------------------------------------------------------ 属性
+    # 属性
     @property
     def n_nodes(self) -> int:
         return len(self.offsets) - 1
@@ -92,7 +92,7 @@ class VocabTree:
     def hash(self) -> str:
         return sha1_of_array(self.centers)
 
-    # ------------------------------------------------------------ 分配
+    # 分配
     def assign(self, desc: np.ndarray, chunk: int = 4096) -> np.ndarray:
         if len(desc) == 0:
             return np.zeros(0, np.int32)
@@ -125,7 +125,7 @@ class VocabTree:
                 cur[m] = self.children[nd] + 1 + pick
         return out
 
-    # ------------------------------------------------------------ 训练
+    # 训练
     @classmethod
     def train(cls, descs: np.ndarray, k: int = 10, depth: int = 2,
               seed: int = 42, max_desc: int = 200_000) -> "VocabTree":
@@ -183,7 +183,7 @@ class VocabTree:
             raise RuntimeError("词汇树分配越界，训练逻辑有误")
         return tree
 
-    # ------------------------------------------------------------ 存取
+    # 存取
     def save(self, path) -> None:
         np.savez_compressed(
             path,

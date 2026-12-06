@@ -1,5 +1,4 @@
-"""特征链路：SIFT 提取 → K-均值视觉词典 → tf-idf BoW 编码。
-"""
+"""特征链路：SIFT 提取 → K-均值视觉词典 → tf-idf BoW 编码。"""
 import json
 import os
 import time
@@ -19,7 +18,6 @@ DESC_DIM, DESC_DTYPE = 128, np.float32   # SIFT 描述子 4×4×8 = 128 维
 
 # 描述子变换
 def root_sift(desc, eps=1e-7):
-    """rootSIFT：L1 归一化后开方，d = sqrt(d / (||d||_1 + eps))。"""
     d = np.asarray(desc, dtype=np.float32).copy()
     if d.size == 0:
         return d
@@ -29,7 +27,7 @@ def root_sift(desc, eps=1e-7):
 
 
 def to_encoding_matrix(desc, root_sift_flag=True):
-    """存储的描述子 -> 聚类/量化矩阵；rootSIFT 只在这里施加一次。"""
+    """rootSIFT 只在编码前施加一次，读写特征时不要重复。"""
     d = np.asarray(desc, dtype=np.float32)
     return root_sift(d) if root_sift_flag else d
 
@@ -39,7 +37,6 @@ _EXTRACTORS = {}
 
 
 def make_extractor(params=None):
-    """按参数缓存 SIFT 提取器，重复调用复用同一对象。"""
     params = dict(params or config.SIFT_PARAMS)
     key = json.dumps(params, sort_keys=True)
     if key not in _EXTRACTORS:
@@ -48,7 +45,6 @@ def make_extractor(params=None):
 
 
 def keypoints_to_array(kps):
-    """KeyPoint 列表 -> float32[N,5]：(x, y, size, angle, response)。"""
     if not kps:
         return np.zeros((0, 5), dtype=np.float32)
     return np.array([[k.pt[0], k.pt[1], k.size, k.angle, k.response] for k in kps],
@@ -56,7 +52,6 @@ def keypoints_to_array(kps):
 
 
 def extract_from_gray(gray, params=None, mask=None):
-    """灰度图 -> (kp[N,5], desc[N,128], 耗时 ms)。"""
     if gray.ndim == 3:
         gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
     t0 = time.perf_counter()
@@ -70,7 +65,6 @@ def extract_from_gray(gray, params=None, mask=None):
 
 
 def extract_from_path(path, params=None, roi=None, max_side=config.MAX_SIDE):
-    """读图并提特征；roi=(x1,y1,x2,y2) 时先裁剪。"""
     gray = dataset.read_gray(path, max_side=max_side)
     if roi is not None:
         gray = dataset.crop_roi(gray, roi)
@@ -107,7 +101,6 @@ def load_features(path, root_sift_flag=False):
 
 
 def summarize_feature_dir(base_dir=None):
-    """汇总特征目录统计，只读 meta。"""
     base = Path(base_dir) if base_dir else config.feature_dir()
     n_kp, times, n_imgs = [], [], 0
     for f in sorted(base.glob("*.npz")):
@@ -145,7 +138,6 @@ def extract_and_save(job):
 # 视觉词典：k-means++ 初始化 + Lloyd 迭代
 def sample_descriptors(image_ids, per_image=100, root_sift_flag=config.ROOT_SIFT,
                        seed=config.VOCAB_SEED, base_dir=None):
-    """每图随机采 per_image 个描述子拼成训练集（按 seed 可复现）。"""
     rng = np.random.default_rng(seed)
     chunks, n_used, n_empty = [], 0, 0
     for iid in image_ids:
@@ -173,7 +165,6 @@ def _chunk_size(k, target_elems=2e7):
 
 
 def assign_labels(X, centroids, chunk=None):
-    """分配最近中心 -> (labels int32, dist2)，分块避免 k×N 大矩阵。"""
     X = np.ascontiguousarray(X, dtype=np.float32)
     C = np.ascontiguousarray(centroids, dtype=np.float32)
     chunk = chunk or _chunk_size(C.shape[0])
@@ -191,7 +182,6 @@ def assign_labels(X, centroids, chunk=None):
 
 
 def kmeans_pp_init(X, k, seed=0, verbose=False):
-    """k-means++：按 D(x)² 概率选下一个中心。"""
     rng = np.random.default_rng(seed)
     n = X.shape[0]
     C = np.empty((k, X.shape[1]), dtype=np.float32)
@@ -210,7 +200,6 @@ def kmeans_pp_init(X, k, seed=0, verbose=False):
 
 
 def kmeans(X, k, iters=25, tol=1e-4, seed=0, init=None, verbose=True):
-    """Lloyd 迭代：min Σ_k Σ_{x∈cluster k} ||x - m_k||²，返回中心与 J 曲线。"""
     X = np.ascontiguousarray(X, dtype=np.float32)
     n, dim = X.shape
     if k > n:
@@ -290,7 +279,6 @@ def train_vocabulary(k=config.VOCAB_SIZE_DEFAULT, image_ids=None,
 
 
 def load_vocabulary(k=config.VOCAB_SIZE_DEFAULT, root_sift_flag=config.ROOT_SIFT):
-    """读词典 -> {centroids [k,dim], k, dim, root_sift, meta}。"""
     path = config.vocab_path(k, root_sift_flag)
     if not path.exists():
         raise FileNotFoundError(f"词典不存在: {path}（先运行 run.py 的 vocab 步骤）")
@@ -306,7 +294,6 @@ def load_vocabulary(k=config.VOCAB_SIZE_DEFAULT, root_sift_flag=config.ROOT_SIFT
 
 # BoW 编码：硬分配 + tf-idf
 def counts_from_descriptors(desc, centroids, root_sift_flag=config.ROOT_SIFT):
-    """描述子 -> 视觉单词计数 int32[K]（硬分配到最近中心）。"""
     X = to_encoding_matrix(desc, root_sift_flag)
     k = centroids.shape[0]
     if X.shape[0] == 0:
@@ -326,7 +313,6 @@ def compute_idf(counts):
 
 
 def weight_counts(counts, idf=None, power=config.BOW_POWER, l2=config.BOW_L2):
-    """计数 -> tf-idf：v_w = (count_w / Σcount)^power · idf_w，末尾 L2 归一化。"""
     c = np.asarray(counts, dtype=np.float32)
     total = c.sum(axis=1, keepdims=True)
     total[total <= 0] = 1.0
@@ -363,7 +349,6 @@ def _encode_one(job):
 def encode_dataset(k=config.VOCAB_SIZE_DEFAULT, workers=config.NUM_WORKERS,
                    power=config.BOW_POWER, root_sift_flag=config.ROOT_SIFT,
                    limit=None, verbose=True):
-    """编码整个图像库，保存 data/bow/sift_k<k>_p<power>[_raw].npz。"""
     import concurrent.futures as cf
 
     centroids = load_vocabulary(k, root_sift_flag)["centroids"]
@@ -411,13 +396,6 @@ def encode_dataset(k=config.VOCAB_SIZE_DEFAULT, workers=config.NUM_WORKERS,
 
 
 class BowIndex:
-    """检索封装，A/C 直接用：
-
-        idx = BowIndex(k=1024).load()
-        vec = idx.encode_image("query.jpg", roi=(x1, y1, x2, y2))
-        hits = idx.search(vec, topk=10)        # [(image_id, cosine), ...]
-    """
-
     def __init__(self, k=config.VOCAB_SIZE_DEFAULT, power=config.BOW_POWER,
                  root_sift_flag=config.ROOT_SIFT, bow_file=None, image_index=None):
         self.k, self.power, self.root_sift_flag = k, power, root_sift_flag
@@ -441,13 +419,11 @@ class BowIndex:
         return self
 
     def encode_gray(self, gray):
-        """灰度图 -> tf-idf BoW 向量。"""
         _, desc, _ = extract_from_gray(gray)
         counts = counts_from_descriptors(desc, self.centroids, self.root_sift_flag)
         return weight_counts(counts[None, :], self.idf, power=self.power, l2=config.BOW_L2)[0]
 
     def encode_image(self, path, roi=None):
-        """图像文件 -> BoW 向量；roi=(x1,y1,x2,y2) 时只编码查询区域。"""
         gray = dataset.read_gray(path, max_side=config.MAX_SIDE)
         return self.encode_gray(dataset.crop_roi(gray, roi) if roi is not None else gray)
 
@@ -462,7 +438,6 @@ class BowIndex:
         return self.matrix @ np.asarray(vec, dtype=np.float32)
 
     def search(self, vec, topk=10, exclude=(), ignore=()):
-        """返回 Top-K [(image_id, cosine)]；exclude=查询图自身，ignore=junk。"""
         scores = self.score(vec)
         bad = set(exclude) | set(ignore)
         if bad:
@@ -473,5 +448,4 @@ class BowIndex:
         return [(self.image_ids[i], float(scores[i])) for i in idx]
 
     def search_image(self, path, topk=10, roi=None, **kw):
-        """图像文件 -> Top-K（roi 可只检索查询区域）。"""
         return self.search(self.encode_image(path, roi=roi), topk=topk, **kw)

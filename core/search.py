@@ -104,21 +104,3 @@ def _topk(scores: np.ndarray, img_ids: list[str], topk: int) -> list[SearchHit]:
     order = np.lexsort((part, -scores[part]))
     picked = part[order]
     return [SearchHit(img_ids[int(i)], float(scores[int(i)]), int(i)) for i in picked]
-
-
-if __name__ == "__main__":
-    # 内存里的假索引，只用于查看数据结构，不读写任何文件
-    class _Demo:
-        n_words = 4
-        word_ptr = np.array([0, 2, 5, 8, 11], np.int32)
-        posting_img = np.array([0, 2, 0, 1, 3, 1, 2, 4, 2, 3, 4], np.int32)
-        posting_w = np.array([0.95, 0.51, 0.22, 0.22, 0.22, 0.60, 0.30, 0.30,
-                              0.25, 0.72, 0.25], np.float32)
-        img_ids = [f"d000{i}" for i in range(5)]
-        idf = np.array([0.51, 0.22, 0.22, 0.22], np.float32)
-        tf_scheme = "sqrt"
-
-    demo = _Demo()
-    hits = search(demo, np.array([0, 0, 1], np.int32), topk=3)
-    for h in hits:
-        print(f"{h.img_id}  {h.score:.4f}")

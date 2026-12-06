@@ -59,7 +59,7 @@ class InvertedIndex:
         return (f"InvertedIndex(images={self.n_images}, words={self.n_words}, "
                 f"postings={len(self.posting_img)}, source={self.meta.data_source})")
 
-    # ------------------------------------------------------------ 存取
+    # 存取
     def save(self, directory) -> Path:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
@@ -109,7 +109,6 @@ class InvertedIndex:
         return idx
 
     def validate(self) -> None:
-        """结构自检：长度、指针单调、下标范围、数值有限。"""
         V, N = self.meta.n_words, self.meta.n_images
         P = len(self.posting_img)
         checks = [
@@ -129,7 +128,7 @@ class InvertedIndex:
                 raise DataMismatchError(f"索引损坏：{msg}")
 
 
-# ================================================================ 构建
+# 构建
 def _tf_weight(tf: np.ndarray, scheme: str) -> np.ndarray:
     if scheme == "sqrt":
         return np.sqrt(tf)
@@ -139,7 +138,6 @@ def _tf_weight(tf: np.ndarray, scheme: str) -> np.ndarray:
 
 
 def build_index(feature_dir, vocab, cfg=CFG, data_source: str = "real") -> InvertedIndex:
-    """从特征目录构建倒排索引。"""
     feature_dir = Path(feature_dir)
     files = sorted(feature_dir.glob("*.npz"))
     if not files:
@@ -157,7 +155,7 @@ def build_index(feature_dir, vocab, cfg=CFG, data_source: str = "real") -> Inver
 
 def build_index_from_pairs(pairs, vocab, cfg=CFG,
                            data_source: str = "real") -> InvertedIndex:
-    """从 (img_id, desc) 序列构建。mock 模式直接传内存里的数据，不必落盘。"""
+    """从 (img_id, desc) 序列构建；mock 数据不必落盘。"""
     V = int(vocab.n_words)
     rows_w: list[np.ndarray] = []
     rows_i: list[np.ndarray] = []
@@ -187,10 +185,9 @@ def build_index_from_pairs(pairs, vocab, cfg=CFG,
     if N == 0:
         raise EmptyIndexError("没有任何可用特征")
 
-    # idf：df 越小权重越高；停用词置 0（查询侧乘同一个 idf，自动被忽略）
+    # idf：df 越小权重越高；停用词置 0
     idf = np.log(N / np.maximum(df, 1.0)).astype(np.float32)
-    # 停用词：出现率超过阈值，但最多只清掉词表的 10%，且至少出现过 3 次。
-    # 小图库（几十张）里几乎所有词都“常见”，不设上限会把整个词表清空。
+    # 最多清掉 10% 词表：小图库里几乎所有词都常见，不设上限会清空
     common = (np.where((df / max(N, 1) > cfg.stopword_ratio) & (df >= 3))[0]
               if cfg.stopword_ratio > 0 else np.zeros(0, np.int64))
     if len(common):
@@ -199,7 +196,7 @@ def build_index_from_pairs(pairs, vocab, cfg=CFG,
             common = common[np.argsort(-df[common])[:limit]]
         idf[common] = 0.0
 
-    # 每张图的权重：tf 变换 × idf，再按文档向量 L2 归一化
+    # 每图权重：tf 变换 × idf，再 L2 归一化
     all_w = []
     for k_img in range(N):
         tf = rows_v[k_img]
